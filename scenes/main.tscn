@@ -1,0 +1,119 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
+[ext_resource type="Script" path="res://scripts/terrain_generator.gd" id="2_terrain"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_scene"]
+sky_top_color = Color(0.3, 0.38, 0.5, 1)
+sky_horizon_color = Color(0.58, 0.65, 0.73, 1)
+sky_curve = 0.15
+sky_energy_multiplier = 1.0
+ground_bottom_color = Color(0.11, 0.145, 0.2, 1)
+ground_horizon_color = Color(0.47, 0.54, 0.63, 1)
+ground_curve = 0.12
+ground_energy_multiplier = 1.0
+sun_angle_max = 30.0
+sun_curve = 0.15
+
+[sub_resource type="Sky" id="Sky_scene"]
+sky_material = SubResource("ProceduralSkyMaterial_scene")
+
+[sub_resource type="Environment" id="Environment_scene"]
+background_mode = 2
+sky = SubResource("Sky_scene")
+ambient_light_source = 2
+ambient_light_color = Color(0.62, 0.69, 0.82, 1)
+ambient_light_energy = 0.42
+ambient_light_sky_contribution = 0.0
+reflected_light_source = 1
+tonemap_mode = 2
+tonemap_exposure = 0.9
+tonemap_white = 1.0
+ssao_enabled = true
+ssao_radius = 1.2
+ssao_intensity = 1.6
+ssao_power = 1.4
+ssao_detail = 0.5
+ssao_horizon = 0.06
+ssao_sharpness = 0.98
+
+[sub_resource type="SystemFont" id="SystemFont_ui"]
+font_names = PackedStringArray("Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "PingFang SC", "sans-serif")
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_hint"]
+content_margin_left = 16.0
+content_margin_top = 9.0
+content_margin_right = 16.0
+content_margin_bottom = 9.0
+bg_color = Color(0.055, 0.075, 0.105, 0.72)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_main")
+
+[node name="Terrain" type="Node3D" parent="."]
+script = ExtResource("2_terrain")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_scene")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-40, -48, 0)
+light_color = Color(1, 0.96, 0.9, 1)
+light_energy = 1.5
+shadow_enabled = true
+shadow_bias = 0.05
+shadow_normal_bias = 1.5
+shadow_blur = 1.3
+directional_shadow_mode = 2
+directional_shadow_split_1 = 0.1
+directional_shadow_split_2 = 0.25
+directional_shadow_split_3 = 0.55
+directional_shadow_blend_splits = true
+directional_shadow_fade_start = 0.85
+directional_shadow_max_distance = 240.0
+
+[node name="FillLight" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-24, 140, 0)
+light_color = Color(0.7, 0.8, 1, 1)
+light_energy = 0.28
+light_specular = 0.0
+
+[node name="Camera3D" type="Camera3D" parent="."]
+current = true
+fov = 34.0
+near = 0.5
+far = 800.0
+
+[node name="UI" type="CanvasLayer" parent="."]
+layer = 10
+
+[node name="HintArea" type="MarginContainer" parent="UI"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/margin_left = 28
+theme_override_constants/margin_top = 24
+theme_override_constants/margin_right = 28
+theme_override_constants/margin_bottom = 24
+
+[node name="HintPanel" type="PanelContainer" parent="UI/HintArea"]
+layout_mode = 2
+size_flags_horizontal = 0
+size_flags_vertical = 8
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_hint")
+
+[node name="HintLabel" type="Label" parent="UI/HintArea/HintPanel"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.93, 0.95, 0.98, 1)
+theme_override_fonts/font = SubResource("SystemFont_ui")
+theme_override_font_sizes/font_size = 15
+text = "左键拖动：环绕视角    滚轮：缩放    R/右键：重置视角    空格：自动旋转    Esc：退出"
