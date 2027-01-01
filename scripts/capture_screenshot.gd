@@ -1,8 +1,9 @@
 extends SceneTree
 ## 截图工具脚本：用真实窗口渲染主场景，待画面稳定后把视口保存为 PNG，并自动退出，不留下常驻窗口。
 ## 默认运行方式（在工程目录下执行）：godot --path . --script res://scripts/capture_screenshot.gd -- --output=screenshots/terrain_white_model.png
-## 可用参数：--output=<相对工程路径>、--width=<像素>、--height=<像素>、--yaw=<度>、--pitch=<度>、--show-ui。
-## 默认输出 1920×1080（16:9）并隐藏操作提示；加 --show-ui 可保留左下角的中文操作提示。
+## 可用参数：--output=<相对工程路径>、--width=<像素>、--height=<像素>、--yaw=<度>、--pitch=<度>、--zoom=<倍率>、--show-ui。
+## 默认输出 1920×1080（16:9）并隐藏整个界面（右侧控制面板 + 左下角操作提示），此时地形铺满整幅画面；
+## 加 --show-ui 会显示完整面板与新版操作提示（面板把地形挤到左侧可用内容区）；--zoom=<倍率> 小于 1 可推近拍摄湖泊近景。
 
 ## 未指定 --output 时的默认输出位置，相对于工程根目录。
 const DEFAULT_OUTPUT: String = "screenshots/terrain_white_model.png"
@@ -38,9 +39,13 @@ func _run() -> void:
 		main.set("default_yaw_deg", float(options["yaw"]))
 	if options.has("pitch"):
 		main.set("default_pitch_deg", float(options["pitch"]))
+	if options.has("zoom"):
+		# 缩放倍率在 _reset_view() 中会被钳制到主脚本的 zoom_limits 范围内，避免传入极端值把相机推入地形内部。
+		main.set("default_zoom_factor", float(options["zoom"]))
 	root.add_child(main)
 	# 把窗口改成截图分辨率；主脚本监听视口尺寸变化并自动重新取景，因此不需要手动摆相机。
 	root.size = Vector2i(maxi(width, 320), maxi(height, 180))
+	# set_hint_visible(false) 会隐藏整个 UI 并按整幅视口重新取景，set_hint_visible(true) 则保留面板并把地形限制在左侧内容区。
 	main.call("set_hint_visible", options.has("show-ui"))
 	# 前几帧用于完成着色器编译、阴影贴图生成和自动取景；帧数太少时 Forward+ 可能输出尚未完成的首帧。
 	for _frame_index in 8:

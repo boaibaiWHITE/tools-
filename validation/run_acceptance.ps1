@@ -2,7 +2,7 @@
 # 用法（任意当前目录均可，已在 Windows PowerShell 5.1 实测）：powershell -NoProfile -ExecutionPolicy Bypass -File "<工程目录>\validation\run_acceptance.ps1"
 # 如已安装 PowerShell 7，也可把命令里的 powershell 换成 pwsh 执行；本次验收机器未安装 pwsh，故以 Windows PowerShell 5.1 为准。
 # 可选参数 -GodotExe：显式指定 Godot 4.8 的 console 可执行文件；不传时依次尝试环境变量 GODOT_BIN、工程上级目录的 godot 文件夹、PATH 中的 godot。
-# 退出码：0 = 全部 20 项独立检查通过；1 = 存在失败项（Godot 返回 1）；2 = 未找到可用的 Godot 4.8 可执行文件或工程路径异常（本脚本自身的前置检查失败）。
+# 退出码：0 = 全部 45 项独立检查通过；1 = 存在失败项（Godot 返回 1）；2 = 未找到可用的 Godot 4.8 可执行文件或工程路径异常（本脚本自身的前置检查失败）。
 
 param(
     [string]$GodotExe = ''

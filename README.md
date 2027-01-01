@@ -1,41 +1,55 @@
-# 柏林噪声地形白模（Godot 4.8）
+# 柏林噪声地形白模 v2（Godot 4.8）
 
-一个可直接用 Godot 4.8 打开并运行的 3D 白模演示：运行时用 FastNoiseLite 的 Perlin 噪声叠加 FBm 分形生成 **128×128 顶点**的地形高度场，再叠加可读的主/次网格线、切面侧壁与底座，配合自动取景相机、暖色主光 + 冷色补光 + SSAO，在 1600×900、Forward+ 下呈现哑光白模。地形网格、网格线、切面侧壁、底座及其材质由 `Terrain` 脚本在运行时创建；WorldEnvironment、Sun、FillLight、Camera3D、UI 节点以及环境、天空与提示面板等场景资源定义在 `scenes/main.tscn` 中。工程不依赖外部模型、贴图、插件或 C#，主场景与脚本均为纯文本。
+一个可直接用 Godot 4.8 打开并运行的 3D 白模演示（v2）：运行时用 FastNoiseLite 的 Perlin 噪声叠加 FBm 分形生成 **128×128 顶点**的地形高度场，再把它**量化到“锚定 1 的等差高度格点”**，形成清晰的台阶与平台；负高度洼地会生成**透明青色湖泊水体**，切面侧壁与底座随最低高度下沉。右上角新增中文**地形控制台**，可输入种子/随机种子、设置最高/最低高度与变化值间隔、实时调节三组日照滑杆，并折叠面板。相机采用**低频取景 + 拖动锁定**策略：鼠标拖动只在每帧合并应用一次、不再逐事件做全量取景；松手后只做一次低频取景计算，并以 `release_settle_duration_sec`（默认 0.22 秒）的 smoothstep 平滑过渡到新取景（逐帧 O(1) 插值，不瞬跳）；转台按 24 个方向一次性取整圈安全取景。
 
-| 关键事实 | 默认值 |
+地形网格、网格线、切面侧壁、底座、湖泊水体及其材质由 `Terrain`（`scripts/terrain_generator.gd`）在运行时创建；控制面板控件、字体与样式由 `ControlPanel`（`scripts/control_panel.gd`）在运行时程序化创建；WorldEnvironment、Sun、FillLight、Camera3D、UI 容器与左下角提示条等节点/资源定义在 `scenes/main.tscn` 中。工程不依赖外部模型、贴图、插件或 C#，主场景与脚本均为纯文本。
+
+| 关键事实 | 默认值 / 实测 |
 | --- | --- |
 | 引擎版本 | Godot 4.8（本机实测 `4.8.stable.official.6b1d9928d`） |
 | 主场景 | `res://scenes/main.tscn`（入口由 `project.godot` 指定） |
 | 默认窗口 / 渲染器 | 1600×900 / Forward+（`forward_plus`） |
+| 画质档位 | 2× MSAA（`msaa_3d=1`）、屏幕空间 AA 关闭、方向光阴影图 2048、SSAO 保留；Filmic 色调映射 |
 | 网格规模 | 128×128 顶点（16,384 个）→ 127×127 单元格（16,129 个）→ 32,258 个三角形 |
-| 噪声 | FastNoiseLite `TYPE_PERLIN` + `FRACTAL_FBM`（5 层、种子 20261227、频率 0.035 /米） |
-| 地形尺寸 / 高差 | 64 m × 64 m / 11 m（极差/边长 17.19%） |
-| 画面 | 程序化天空、暖色主光 + 冷色补光、SSAO、4× MSAA、Filmic 色调映射、哑光黏土材质 |
+| 噪声 | FastNoiseLite `TYPE_PERLIN` + `FRACTAL_FBM`（3 层、种子 20261227、基础频率 0.026 /米） |
+| 高度格点 | 格点 = 1 + k × 间隔（**锚定 1**）；默认最高 11 米、最低 -4 米、间隔 1 米 → 16 个整数格点 −4..11 |
+| 默认地形统计 | 实测高度 −4.000 ~ 11.000 米，均值 3.228、标准差 3.457；负高度顶点 **2,446** 个 |
+| 默认湖泊 | 2 处 4 邻域连通洼地，按发现顺序为 **2,409** 个与 **37 个**顶点；顶面水位 0 米，透明青色 |
+| 控制面板 | 右上角中文“地形控制台”：种子、随机种子、最高/最低高度、变化值间隔、应用高度、三组日照滑杆、湖泊状态、收起/展开 |
+| 拖动性能 | 无头 400 次 motion（task-16 交替配对组）：v1 中位 7,777.65 ms → v2 中位 17.10 ms（中位 454.8× / 均值 409.4×；合并六轮中位 457.5×、均值 484.8×）；松手后的 0.22 秒过渡逐帧只插值、不重算取景（见[性能实测](#性能实测v1-vs-v2)与第 35/36 项） |
+| 脚本与注释 | `scripts/` 下 6 个 `.gd`（含 `control_panel.gd`、`benchmark_performance.gd`）；全工程 8 个脚本（含 `validation/`）；`scripts/` 下 6 个 `.gd` 共 606 条中文注释，由自检审计 |
+| 校验 | 实现方自检 **61 项**（`scripts/verify_terrain.gd`）；独立验收 **45 项**（`validation/acceptance_check.gd`，推荐） |
 
 ## 效果截图
 
-三张图都是 Godot 4.8 真实窗口渲染结果（非无头、非离线合成）。文件与尺寸：
+三张图都是 Godot 4.8 真实窗口渲染结果（非无头、非离线合成），由 `scripts/capture_screenshot.gd` 生成。下表的尺寸、字节数与 SHA-256 是**当前文件的来源记录**：真实窗口渲染在同机不同次或不同环境下可能出现少量像素差异——首轮独立验收按同一命令重渲染得到不同字节与 SHA-256，像素差约 0.21%–0.37%、仅 64–94 个像素差值 >8/255，视觉等价。因此**不保证逐字节复现，也不把固定字节数或 SHA-256 作为验收通过条件**；画面质量以人工视觉审阅（[docs/visual-review.md](docs/visual-review.md)）与像素统计为独立证据，独立验收第 45 项只检查 PNG 签名、尺寸与可解析性（哈希/字节仅作参考打印）。
 
-**默认视角**（1920×1080，隐藏操作提示）：
+**默认视角**（1920×1080，隐藏整个界面；默认 yaw=40°、pitch=34°）：
 
-![默认视角：1920×1080 哑光白模地形，带网格线、切面和底座](screenshots/terrain_white_model.png)
+![默认视角：1920×1080 白模地形，带主次网格线、切面、底座与透明青色湖泊](screenshots/terrain_white_model.png)
 
-**默认窗口 + 操作提示**（1600×900，`--show-ui`，与实际运行时的默认窗口一致；提示条含“R/右键：重置视角”，UI 图已按修订后文案重新生成）：
+**默认窗口 + 完整界面**（1600×900，`--width=1600 --height=900 --show-ui`；右侧控制面板与左下角操作提示均可见）：
 
-![默认窗口 1600×900，左下角显示含“R/右键：重置视角”的中文操作提示](screenshots/terrain_white_model_ui.png)
+![默认窗口 1600×900，右侧中文控制台与左下角操作提示；地形限制在左侧内容区](screenshots/terrain_white_model_ui.png)
 
-**低角度视角**（1920×1080，`--yaw=58 --pitch=22`，用于观察切面与地形边界的高度变化）：
+**低角度视角**（1920×1080，隐藏界面；`--yaw=18 --pitch=24`，用于观察切面、负高度底座与湖泊边界）：
 
-![低角度视图（yaw=58、pitch=22）：可见切面高度随边界地形变化](screenshots/terrain_white_model_low_angle.png)
+![低角度视图（yaw=18°、pitch=24°）：前切面与底座随最低高度下沉，湖泊贴边处可见偏深的青色侧面带](screenshots/terrain_white_model_low_angle.png)
 
-> 复现命令见[截图复现](#截图复现)。首轮验收时三张图已按命令重渲染并与仓库图逐字节一致；验收反馈修订后（2026-12-27）又把三张图重新渲染到临时目录（仅把 `--output` 指向临时目录，未覆盖仓库文件），三张图与仓库内当前截图 **SHA-256 逐一相同**（环境：Godot 4.8.stable、Windows 11）。其中 UI 图因提示文案更新为“R/右键：重置视角”而重新生成，主图与低角度图未改。
+| 截图 | 相对路径 | 尺寸 | 当前文件字节数（来源记录） | 当前文件 SHA-256（来源记录，不保证重渲染一致） |
+| --- | --- | --- | --- | --- |
+| 默认视角 | `screenshots/terrain_white_model.png` | 1920×1080 | 1,876,993 | `be3802b25e8a571930d268c1b930ec0098fa3048fbefd4518d78dcb8d8cc7636` |
+| UI 图 | `screenshots/terrain_white_model_ui.png` | 1600×900 | 1,282,403 | `82e7a3d3d5f91ff3603ba6b81beaa24d39996ba229113ad7d87501ee98087410` |
+| 低角度图 | `screenshots/terrain_white_model_low_angle.png` | 1920×1080 | 1,859,887 | `5593a7f41405c2eb613da7400bde5f275a4271cc8df06e1c0fd91f9b657b694a` |
+
+> 复现命令见[截图复现](#截图复现)。`screenshots/` 不保存 1280×720 图；该分辨率下的面板/提示条与取景适配由独立验收第 43 项和一次临时窗口截图补充验证（见[已知限制](#已知限制)）。
 
 ## 环境与版本
 
 - **引擎**：Godot 4.8.stable（实测版本串 `4.8.stable.official.6b1d9928d`）。本机使用的 console 可执行文件为 `D:\!!!something\godot\Godot_v4.8-stable_win64_console.exe`；下文命令中的 `$godot` 指该路径，若 `godot` 已加入 PATH 也可直接替换为 `godot`。仅 Godot 4.8.stable 实测，更早或更晚版本未验证。
-- **项目配置**：`config/features` 为 `"4.8"` 与 `"Forward Plus"`，`rendering/rendering_method="forward_plus"`，默认窗口 1600×900，4× MSAA，方向光阴影图 4096。需要可用的图形驱动才能真实渲染；无头模式只用于数值与场景加载校验。
-- **依赖**：无 C#/.NET 工程（没有 `.csproj` 或 C# 脚本）、无第三方插件、无外部模型或贴图、无导入素材（`screenshots/.gdignore` 让编辑器不把示例图当资源导入）。
-- **实测环境**：Windows 11 家庭中文版（NT 10.0.26120.0），Windows PowerShell 5.1（5.1.26100.2200）；本机未安装 `pwsh`。`.godot/` 是 Godot 自动生成的缓存，已被 `.gitignore` 忽略，不会入库。
+- **项目配置**：`config/features` 为 `"4.8"` 与 `"Forward Plus"`，`rendering/rendering_method="forward_plus"`，默认窗口 1600×900；`anti_aliasing/quality/msaa_3d=1`（2× MSAA）、`anti_aliasing/quality/screen_space_aa=0`（关闭）、`lights_and_shadows/directional_shadow/size=2048`。SSAO 保留开启。需要可用的图形驱动才能真实渲染；无头模式只用于数值、事件与场景加载校验。
+- **依赖**：无 C#/.NET 工程、无第三方插件、无外部模型或贴图、无导入素材（`screenshots/.gdignore` 让编辑器不把示例图当资源导入）。
+- **实测环境**：Windows 11（NT 10.0.26120.0）、Windows PowerShell 5.1；本机未安装 `pwsh`。`.godot/` 是 Godot 自动生成的缓存，已被 `.gitignore` 忽略，不会入库。
 
 ## 打开与运行
 
@@ -43,9 +57,9 @@
 
 1. 启动 Godot 4.8，在项目管理器中选择“导入”，定位到本工程目录下的 `project.godot`（`maybe tools` 目录），导入后进入编辑器；也可以在编辑器里用“文件 → 打开项目”。
 2. 首次打开时 Godot 会自动扫描并重建 `.godot/` 缓存；工程没有需要导入的外部资源。
-3. 按 **F5**（或右上角 ▶ 运行项目）。主场景是 `res://scenes/main.tscn`，运行后立即生成地形并进入默认视角。关闭窗口或按 Esc 退出。
+3. 按 **F5**（或右上角 ▶ 运行项目）。主场景是 `res://scenes/main.tscn`，运行后立即生成地形、自动取景并显示右上角“地形控制台”。关闭窗口或按 Esc 退出。
 
-> 编辑器的 3D 视图里 `Terrain` 节点是空的：地表网格、网格线、切面与底座都在运行时由 `Terrain._ready()` 创建，只有运行后（F5）才能看到完整白模。
+> 编辑器的 3D 视图里 `Terrain` 节点是空的：地表网格、网格线、切面、底座与水体都在运行时由 `Terrain._ready()` 创建；只有运行后（F5）才能看到完整白模。
 
 ### 用命令行直接运行
 
@@ -55,23 +69,87 @@ $project = 'D:\!!!something\maybe tools'
 & $godot --path $project
 ```
 
+## 控制面板（右上角“地形控制台”）
+
+面板由 `scripts/control_panel.gd` 程序化搭建（深色半透明圆角卡片，系统中文无衬线字体），只负责展示、输入校验与派发信号；重建地形、写入 Sun、重算取景由 `scripts/main.gd` 统一处理。
+
+### 布局与显示
+
+- 面板位于全屏 `MarginContainer`（四周边距 20 px）的右上角，**展开宽 336 px**、**折叠宽 204 px**，高度由内容自然撑开（默认 1600×900 下实测 518 px）。1600×900 下外框左上角约 `(1244, 20)`；面板与地形之间留有安全间隙，相机取景为面板预留右侧 `336 + 20 + 16 = 372 px`（折叠后 `204 + 20 + 16 = 240 px`）。
+- 左下角操作提示条由场景定义（`UI/HintArea` 边距 28/24 px，`HintPanel` 圆角深色底板，`HintLabel` 15 px 系统字体），1600×900 下的**标准矩形**（Godot 布局实测，也是实际可见暗底范围）为 `(28, 838) 607×38`（左/下边距 28/24 px）。首轮曾按暗底 bbox 各边外扩 1 px 报过 `(27, 837) 609×40`，那是**过宽的统计口径**（`StyleBoxFlat_hint` 未设置阴影，不存在阴影/抗锯齿外扩），本 README 统一采用 607×38。面板与提示条不重叠，也不遮挡地形。
+- 面板字号（`control_panel.gd`）：标题 18 px，分组/字段/数值 13 px，控件 14 px，状态 12 px，说明行 11 px（`FONT_SIZE_HINT=11`，`HeightHintLabel` 是最小辅助文字）；提示条 `HintLabel` 为 15 px。
+- 面板根节点 `mouse_filter = STOP`，在面板空白处按下或拖动鼠标不会穿透到 3D 相机旋转；所有装饰容器与只读标签均为鼠标穿透。窗口切到 1280×720 时面板仍为 336×518、提示条为 `(28, 658) 607×38`，全部文字完整、无溢出、无互相遮挡（见[已知限制](#已知限制)中的 P3 观察）。
+
+### 种子
+
+- **种子输入框**（`SeedSpin`，内部类 `SeedSpinBox`，整数，`0..2147483647`，步长 1）：初始为当前地形种子 `20261227`；可按回车/失焦提交合法整数，提交后立即以新种子重建地形与湖泊，并回填状态文字“种子已更新为 424242，地形与湖泊已重建”。`SeedSpinBox` 已接管 `apply()` 并断开 SpinBox 原生提交连接，回车/失焦/动态 `apply()` 都走面板同一套安全提交路径。
+- **随机种子按钮**（`RandomSeedButton`，“随机种子”）：由主场景用系统熵随机化的 RNG 生成一个新的合法非负整数（保证与当前种子不同），回填输入框并重建；状态文字“已生成随机种子 …，地形与湖泊已重建”。本轮实测示例值：1999166211、70807802（每次运行随机，示例不代表固定值）。
+- **非法输入**：空串、`-`、负数（如 `-5`）、字母（如 `abc`）、小数（如 `12.5`）、带正号（`+42`）、超出上限（`2147483648`）以及超长数字（如 12 位、80 位）等都会被拒绝：输入框恢复上次有效种子、显示“种子必须是 0–2147483647 的整数，已恢复上次有效值 …”，**不重建地形、不改变种子**。面板用纯数字字符集 + 有效位长度/字典序的安全预检取代 `is_valid_int()`/`to_int()` 对未校验文本的解析，**不再触发引擎 ERROR 日志**；前导零按数值接受（`042` → 42），`0` 与 `2147483647` 是合法边界；`+42`、小数、负数、空串与超长数字均按非法处理。本轮独立验收实测非法样例（空串、`-`、`-5`、`abc`、`12.5`、`+42`、`2147483648`、`999999999999`、80 位 9）全部恢复且不重建，合法样例 `98765` 与边界合法文本 `0`、`2147483647`、`042` 均生效并各重建一次；运行日志 stderr 无 ERROR。
+- **重要口径**：种子以面板为入口，面板的 `set_seed_value` / 随机按钮 / 回车提交会同步输入框与状态；若脚本或编辑器**直接**改 `Terrain.noise_seed` 再调用 `generate_terrain()`，地形会按新种子重建，但面板种子框与种子状态不会自动回填（需要自行调用面板方法或改用面板信号路径）。
+- **可复现性**：相同种子 + 相同参数 + 相同网格密度逐顶点可复现，湖泊顶点集合/方盒也随之复现。默认种子 `20261227` 产生 2 处湖泊；改成 `424242` 后 16,384 个顶点中 15,787 个高度不同、独立 4 邻域 BFS 得到 1 处湖泊；改回 `20261227` 后与默认逐项一致。
+
+### 日照
+
+三组 `HSlider` 实时映射到场景 `Sun`（DirectionalLight3D），并显示当前数值；任一滑杆变化都会发出信号，**只改 Sun 的能量与旋转，不重建地形、不重算取景**（实测 `generation_count`、地表网格 RID、高度哈希、取景重建计数均不变）。初始值由场景中 Sun 的能量与旋转反推，与场景一致：
+
+| 控件 | 节点 | 范围 / 步长 | 初始值 | 数值标签格式 | 映射到 Sun |
+| --- | --- | --- | --- | --- | --- |
+| 日照强度 | `SunStrengthSlider` | 0.00–4.00，步长 0.05 | 1.50 倍 | `1.50` | `light_energy = clamp(值, 0, 4)` |
+| 日照高度 | `SunElevationSlider` | 0–85°，步长 1° | 40° | `40°` | `rotation.x = −deg_to_rad(clamp(值, 0, 85))` |
+| 日照方向 | `SunAzimuthSlider` | 0–360°，步长 1° | 312° | `312°` | `rotation.y = deg_to_rad(值)` |
+
+> 场景中 Sun 的初始旋转为 `(−40, −48, 0)°`：仰角 40°，方向角 `−48°` 等价于 `312°`，控制台按 0..360° 口径显示 312°。实测把滑杆拖到 2.5 / 25° / 120°：Sun 能量 2.50、`rotation.x = −25°`、`rotation.y = 120°`，数值标签同步为 `2.50 / 25° / 120°`；滑杆恢复 1.5 / 40° / 312° 后 Sun 完全回到初始状态。滑杆可用键盘方向键微调（Godot 滑杆默认行为）。
+
+### 地形高度（分级格点）
+
+- **输入框**（`SpinBox`，修改不立刻生效，只在点击“应用高度”时提交）：`MaxHeightSpin`（最高高度，`−50.0..50.0` 米，步长 0.1，默认 11.0）、`MinHeightSpin`（最低高度，同范围/步长，默认 −4.0）、`IntervalSpin`（变化值间隔，`1..20` 米整数，默认 1）。分组标题为“地形高度”，提示文字“修改后点击‘应用高度’重建地形”；按钮 `ApplyHeightButton` 文字为“应用高度”。
+- **提交行为**：点击“应用高度”后，主场景把三个值钳制到导出参数范围（高度 ±50、间隔 1..20）写入 Terrain 并重建一次（取景、底座、切面、水体、状态文字随 `terrain_regenerated` 一起更新）；输入框保留用户输入值（即使端点被向内取整，输入框仍显示用户填写的 10.4 / −3.2 等值）。三个 `LineEdit` 的被动修改不会触发重建；在 `SpinBox` 上按回车/失焦只会写入控件数值，仍须点击“应用高度”才会重建。
+- **格点规则（“锚定 1”的等差格点）**：合法高度 = `1 + k × 间隔`（k 为整数），即间隔 1 得到全部整数（含负整数，默认 −4..11 共 16 个格点）；间隔 2 得到奇数序列 `…, −3, −1, 1, 3, 5, 7, 9, …`，**负数同样支持**；间隔 n 同理。格点范围只取落在 `[min(最低,最高), max(最低,最高)]` 内的格点。
+- **端点向内取整**：若输入的最高/最低不在格点上，只取范围内侧的合法格点，绝不越出输入范围。例：输入 最高 10.4 / 最低 −3.2 / 间隔 2 → 实际生效 −3.00 ~ 9.00 米（格点 −3, −1, 1, 3, 5, 7, 9，共 7 个）；状态文字会同时写明“实际生效”与“输入范围已向内取整到格点”。此处的端点判定带有 ±1e-9 的浮点容差，用于避免恰好落在格点上的端点被二进制浮点误差误排除（理论上只影响比输入边界外不到 step×1e-9 的格点，对界面 0.1 步长输入无实际影响）。
+- **无合法格点时的降级**：如最高 1.2 / 最低 1.8 / 间隔 2 —— 1.2~1.8 内没有奇数格点，则 `height_fallback_used = true`，格点退化为**范围中点的常数平面 1.5 米**，全部 16,384 个顶点等高 1.50 米；负高度顶点 0、湖泊 0、水体节点 0，底座顶面 `min(0, 1.5) = 0`；状态文字“范围 1.20 ~ 1.80 米内没有合法格点（锚点 1、间隔 2 米），已降级为常数平面 1.50 米”。
+- **最低高于最高（输入反了）**：按交换后的范围计算（如最高 −1 / 最低 5 → 生效 −1..5 米，7 个整数格点），导出字段仍保留用户填写值；状态文字会先说明“最低高度高于最高高度，已按交换后的范围 −1.00 ~ 5.00 米计算”，再写实际生效范围。输入框保留 −1 / 5。
+- **正高度区间**：如最高 5 / 最低 1 / 间隔 1 → 格点 1,2,3,4,5；所有顶点 ≥ 1 米，没有负高度顶点与湖泊，`Water` 节点被清空（0 个水体子节点、`water_records` 为空）；再次重建也不会残留旧水体。
+- **恢复默认**：输入 11 / −4 / 1 并应用 → 与初始地形逐顶点一致（顶点高度、湖泊顶点集合、方盒、底座、取景点、UI 状态文字全部复现）。
+- **量化口径**：对每个顶点，Perlin 原始值先按本次 16,384 个样本的最小/最大值线性归一化到 0..1（`t`），再取 `round(t × (格点数−1))` 并夹取到 `[0, 格点数−1]`，得到格点序号；因此所有顶点高度必然属于格点序列，且最高/最低样本分别落在首/尾格点（并列样本合并到同一格点）。格点数 = 1 的降级场景即常数平面。
+- **UI 状态文字**（`HeightStatusLabel`，可多行自动换行）会随每次应用更新：默认“实际生效：−4.00 ~ 11.00 米（锚点 1、间隔 1 米，共 16 个格点）”；取整、降级、交换时的说明见上。
+
+### 洼地与水体状态
+
+- 每次地形生成后，`water_level_m = 0.0` 固定；以 128×128 顶点高度为图，`height < 0` 的顶点为负高度顶点，做 **4 邻域**连通遍历（上下左右，从最低的未访问负顶点出发，按“高度升序、索引升序”确定起点，保证湖泊编号与发现顺序确定）。每个连通分量生成一个水体长方体；没有负高度顶点时没有任何湖泊。
+- 每个水体：XZ 方向按**水体方盒的虚拟单元格口径**（把每个负顶点视作一个虚拟单元格中心，向外扩半格，即 `min/max 顶点索引 × cell_m ± cell_m/2`；这一约定只描述水体方盒的覆盖范围，**不等于地形网格顶点的位置定义**）。**顶面严格在 y = 0 米水位**；底面在“该分量最低顶点高度 − `water_bottom_margin_m`（默认 0.05 米）”处，即**低于最低顶点 0.05 米**（不是“不低于最低顶点”），用于避免与最低地形点共面闪烁。材质为共用的一份透明**青色** `StandardMaterial3D`：`albedo = water_color = (0.04, 0.68, 0.82, 0.42)`、`transparency = ALPHA`、`roughness = 0.22`、`metallic = 0.0`、`metallic_specular = 0.35`、背面剔除、深度测试开启、**不投射阴影**。水体不模拟波浪、折射或流动。节点名为 `Lake_01`、`Lake_02`…，父节点 `Terrain/Water` 常驻（没水时为空节点）；每次重建会清空旧子节点后重新创建，不残留、不累积。
+- 默认实测：负高度顶点 **2,446** 个，2 处湖泊（发现顺序 2,409 与 37 个顶点）；湖 #1 方盒中心约 (−18.90, −2.03, 6.05)、尺寸约 26.71×4.05×48.38 m（顶 0、底 −4.05）；湖 #2 中心约 (2.77, −0.52, −25.45)、尺寸约 3.53×1.05×3.53 m（顶 0、底 −1.05）。界面右下状态“湖泊：2 处 · 负高度顶点 2446 个（水位 0 米）”。
+- **边界口径说明**：方盒按“水体虚拟单元格（负顶点 ± 半格）”生成、**不做地形边界裁剪**；若洼地紧贴地形边界，方盒会向地形外多伸出半格（约 0.252 米，小于底座外扩 0.45 米，因此仍在底座轮廓内）。在默认主图/低角度图的左侧湖岸，这表现为一条偏深青色的外露侧面带（视觉 P3，见 [docs/visual-review.md](docs/visual-review.md)）；它属于当前设计取舍，不是破面或漏水。
+- 只读字段：`water_basin_count`、`water_records`（每湖字段：`lake_number`、`vertex_count`、`vertex_indices`、`min_height_m`、`max_height_m`、`box_size_m`、`box_center_m`、`box_bounds_min_m`、`box_bounds_max_m`）、`negative_vertex_count`、`water_material`、`water_root`。
+
+### 折叠与界面显隐
+
+- 标题行右侧的“收起/展开”按钮折叠面板主体（仅保留标题行，按钮文字切换），面板宽 336 ↔ 204、右侧预留 372 ↔ 240 px，主场景随即做一次完整取景；再点一次恢复展开。实测 1600×900 折叠后面板矩形 `(1376, 20) 204×56`，内容区中心 `(−0.1350, 0.0600)`、半宽高 `(0.7682, 0.8280)`。
+- `Main.set_hint_visible(false)` 实际控制**整个界面**（右侧控制面板 + 左下角操作提示）的显隐（函数名为兼容旧接口沿用），隐藏时内容区回到整视口、中心 (0, 0)、半宽高 (0.86, 0.86)；显示时恢复为扣除面板与提示区后的内容区。截图脚本默认隐藏整个界面，`--show-ui` 显示完整界面。
+
 ## 操作键位
 
 | 操作 | 行为 |
 | --- | --- |
-| 按住鼠标左键拖动 | 环绕视角：水平拖动改变 yaw，垂直拖动改变 pitch（灵敏度 `drag_sensitivity_deg_per_pixel = 0.22` 度/像素；pitch 限制在 8°–80°；yaw 环绕 ±180°） |
-| 鼠标滚轮 | 缩放：向上滚一格推近（×0.9），向下滚一格拉远（÷0.9）；缩放倍率限制在 0.45–2.1 倍自动取景距离。滚轮是唯一直接调整缩放倍率的操作；`R`/右键重置会把倍率恢复为 1.0，拖动与转台不改变倍率 |
-| `R` 键 | 重置视角：恢复 `default_yaw_deg = 40.0`、`default_pitch_deg = 34.0`、缩放 1.0，并停止自动旋转与拖动 |
-| 鼠标右键 | 重置视角，行为与 `R` 键完全一致；左下角提示栏已写明“R/右键：重置视角” |
-| 空格键 | 开关自动旋转（转台）：开启后每秒绕 Y 轴转 8°，约 45 秒一圈；拖动期间暂停推进，再按一次空格关闭 |
+| 按住鼠标左键拖动 | 环绕视角：水平拖动改变 yaw（±180°）、垂直拖动改变 pitch（限制在 8°–80°），灵敏度 `drag_sensitivity_deg_per_pixel = 0.22` 度/像素。**拖动期间锁定按下时的注视点与自动取景距离，只改角度**；同一帧内多次鼠标移动会合并，每帧最多应用一次。松手后的下一帧只做一次低频取景计算（`framing_rebuild_count` +1），并以 `release_settle_duration_sec`（默认 0.22 秒）的 smoothstep 平滑过渡到新取景；过渡逐帧只做 O(1) 插值、不重算取景，因此不瞬跳。 |
+| 鼠标滚轮 | 缩放：向上滚一格推近（`× zoom_step_factor = ×0.9`），向下滚一格拉远（`÷0.9`）；缩放倍率限制在 `zoom_limits = (0.45, 2.1)` 倍自动取景距离。滚轮只改倍率与相机距离，不增加取景重建计数；**拖动期间滚轮被忽略**。 |
+| `R` 键 | 重置视角：恢复默认 yaw 40°、pitch 34°、缩放倍率 1.0，停止拖动与转台，并立即做一次完整取景 |
+| 鼠标右键 | 重置视角，行为与 `R` 键一致；左下角提示写明“R/右键：重置视角” |
+| 空格键 | 开关自动旋转（转台）：开启时一次性按 24 个 yaw 方向（0°、15°、…、345°）计算整圈安全取景并拉远到所需最大距离；之后每帧只推进 yaw（`turntable_speed_deg_per_second = 8.0` 度/秒，约 45 秒一圈），不再逐帧重算取景，视角不再裁切；再按一次空格关闭并恢复紧致取景。拖动期间按空格不会切换转台。 |
 | `Esc` 键 | 退出程序 |
-| 窗口失去焦点 | 自动结束拖动状态并恢复箭头光标，避免切回窗口后视角仍“粘”在鼠标上 |
+| 窗口失去焦点 | 自动结束拖动状态并置为松手待补偿（下一帧只做一次取景计算并开始平滑过渡），避免切回窗口后视角仍“粘”在鼠标上 |
 
 运行窗口左下角的提示文字原文为：
 
 > 左键拖动：环绕视角    滚轮：缩放    R/右键：重置视角    空格：自动旋转    Esc：退出
 
-缩放与旋转的边界（与 `scripts/main.gd` 的注释一致）：滚轮是唯一直接调整缩放倍率的操作；`R`/右键重置会把缩放倍率恢复为 1.0；旋转（左键拖动或空格转台）不改变倍率。倍率 ≥ 1 时，旋转会按新朝向重新取景，主体仍完整入画；用滚轮推近到倍率 < 1 后，旋转保持裁切状态（不会自动恢复全貌），需要按 `R`/右键重置或滚轮拉远恢复。
+关于缩放/旋转/拖动边界（与 `scripts/main.gd` 的实际行为一致）：
+
+- 滚轮是唯一直接调整缩放倍率的操作；`R`/右键重置会把倍率恢复为 1.0；转台与拖动不改变倍率。
+- 在**非拖动**状态下，重置、转台开关、地形重建、窗口尺寸变化、面板折叠/展开、界面显隐都会触发一次完整取景，按当前朝向（或整圈）与当前倍率计算距离；转台开启后整圈 24 个方向都不会裁切。
+- **拖动过程中**注视点与自动取景距离保持按下瞬间的锁定值，旋转时不会逐事件重新居中；因此拖动中画面可能短暂出现构图偏移或边缘裁切。**松手后**（或窗口失焦后）下一帧只做一次低频取景计算，并以 0.22 秒 smoothstep 过渡把相机从锁定画面平滑带到新取景（重新居中并防裁切）；这是为拖动流畅与稳定而做的取舍，不属于抛锚或破面。
+- **松手过渡（settling）**：过渡期间 `settling=true`、`settle_progress` 随已用时间单调递增（`get_view_state()` 仅在 `settling=true` 时返回当前进度；过渡完成的那一帧 `_advance_settle` 把 `settling` 置为 false，之后该字段返回 0.0——应以 `settling=false` 表示完成，不要把结束后的 `settle_progress` 当作 1）；相机位置逐帧连续变化、`framing_rebuild_count` 不再增加；`get_view_state()` 同时返回 `settling` 与 `settle_progress`。过渡中开始**新的左键拖动**会取消过渡并把当前插值到的注视点/取景距离作为新锁定值（相机不跳）；**滚轮**基于当前插值立即缩放、过渡继续；按 **R/右键**、地形重建、面板折叠/展开、界面显隐或视口变化会取消过渡并直接应用新的完整取景。`release_settle_duration_sec` 可设范围 0.12–0.40 秒，默认 0.22 秒。
+- 用滚轮推近到倍率 < 1 后，旋转（拖动、转台以及除重置之外的重新取景）都保持推近倍率；自动取景与转台整圈安全距离都按“倍率 1.0”口径计算，实际相机距离再乘当前倍率，因此推近状态下不能保证全部入画，需要按 `R`/右键重置或滚轮拉远回到 1.0（自动取景只保证倍率 1.0 时的完整取景）。
+- 打开转台会明显改变构图：实测 UI 1600×900 下，紧致取景注视点约 (14.72, −7.83, −2.78)、距离 123.863；转台取景改以取景点包围盒中心 (0, 3.04, 0) 为轴、距离 183.843（约为紧致的 1.48 倍），画面会一次性拉远并把主体中心移到窗口中心。这是为了保证整圈 24 方向都不裁切的保守取景；关闭转台后恢复紧致取景。
 
 ## 实现原理
 
@@ -80,122 +158,166 @@ $project = 'D:\!!!something\maybe tools'
 ```
 Main (Node3D, scripts/main.gd)
 ├─ Terrain (Node3D, scripts/terrain_generator.gd)
-│    └─ 运行时创建：Surface（地表 MeshInstance3D）/ Wireframe（网格线 MeshInstance3D）/ Plinth（切面与底座 Node3D）
+│    └─ 运行时创建：Surface（地表 MeshInstance3D）/ Wireframe（网格线 MeshInstance3D）
+│                    Plinth（Skirt 切面侧壁 + BaseSlab 底座方盒）/ Water（Lake_01… 水体方盒；无湖时为空节点）
 ├─ WorldEnvironment (Environment + ProceduralSkyMaterial)
 ├─ Sun (DirectionalLight3D，暖色主光，四分割阴影)
 ├─ FillLight (DirectionalLight3D，冷色补光，无阴影)
 ├─ Camera3D (current = true，FOV 34°，near 0.5，far 800)
-└─ UI (CanvasLayer, layer = 10) → HintArea (MarginContainer) → HintPanel (PanelContainer) → HintLabel (Label)
+└─ UI (CanvasLayer, layer = 10)
+     ├─ PanelArea (MarginContainer，边距 20 px) → ControlPanel (PanelContainer, control_panel.gd，右上角)
+     └─ HintArea (MarginContainer，边距 28/24 px) → HintPanel (PanelContainer) → HintLabel (Label，15 px)
 ```
 
 ### 地形生成（`scripts/terrain_generator.gd`）
 
-1. **网格与采样坐标**：`n = grid_vertices_per_side = 128`，单元格边长 `cell_m = terrain_size_m / (n − 1) = 64 / 127 ≈ 0.503937 m`，半边长 `half_m = 32 m`。按行主序（`索引 = iz × n + ix`）遍历 128×128 个顶点，采样坐标直接用米：`x = −32 + ix × cell_m`、`z = −32 + iz × cell_m`，范围都是 [−32, 32] m。因此改频率直接对应物理比例；但改变网格密度（每边顶点数）会改变采样点集与本次样本极差，归一化后的形态和高度仍可能变化，不能认为“改网格密度不会改变山体形状”。
-2. **柏林噪声 + FBm**：`FastNoiseLite.noise_type = TYPE_PERLIN`、`seed = 20261227`、`frequency = 0.035`（主波长约 `1 / 0.035 ≈ 28.57 m`，沿 64 m 边长约铺 2.2 个主周期）、`fractal_type = FRACTAL_FBM`、`fractal_octaves = 5`、`fractal_gain = 0.5`、`fractal_lacunarity = 2.0`、`fractal_weighted_strength = 0.0`。每个顶点调用 `get_noise_2d(x, z)` 取原始样本。
-3. **归一化到高度范围**：先收集全部 16,384 个原始样本的真实最小值/最大值（不假设 Perlin 恰好落在 [−1, 1]），再做一次仿射映射：
-
-   `高度 = (原始值 − raw_min) × height_range_m / (raw_max − raw_min)`
-
-   默认参数下实测原始值范围 `−0.5511 ~ 0.4861`（跨度 1.0372），最低顶点正好 0 m、最高顶点正好 11.0 m；均值 5.4767 m、标准差 2.0381 m。归一化使用的是本次采样点集的极值，所以改种子、频率或网格密度都会改变样本极差与最终形态；若极端参数下样本极差为 0，生成器会给出警告并退化为平面。
-4. **地表网格**：16,384 个顶点 → 127×127 = 16,129 个四边形单元格；每个单元格按 `a→b→c` 与 `a→c→d` 拆成两个三角形，共 **32,258 个三角形**。顶点顺序为行主序，显式写入法线（高度场斜率 `(−∂h/∂x, 1, −∂h/∂z)` 归一化，内部用中心差分、边界用单侧差分）与 0–1 的 UV。Godot 以顺时针为正面，从上方看 a→b→c→d 为顺时针，三角面朝上。全部合并为一个 `ArrayMesh` 的单个三角面 surface。
+1. **网格与采样坐标**：`n = grid_vertices_per_side = 128`，单元格边长 `cell_m = terrain_size_m / (n − 1) = 64 / 127 ≈ 0.503937 m`，半边长 `half_m = 32 m`。按行主序（`索引 = iz × n + ix`）遍历 128×128 个顶点，采样坐标直接用米：`x = −32 + ix × cell_m`、`z = −32 + iz × cell_m`，范围都是 [−32, 32] m。改变网格密度会改变采样点集与本次样本极差，归一化后的形态与统计也会变化，不能认为“改网格密度不会改变山体形状”。
+2. **柏林噪声 + FBm**：`FastNoiseLite.noise_type = TYPE_PERLIN`、`seed = 20261227`、`frequency = 0.026`（主波长约 `1 / 0.026 ≈ 38.46 m`，沿 64 m 边长约铺 1.66 个主周期）、`fractal_type = FRACTAL_FBM`、`fractal_octaves = 3`、`fractal_gain = 0.5`、`fractal_lacunarity = 2.0`、`fractal_weighted_strength = 0.0`。每个顶点调用 `get_noise_2d(x, z)` 取原始样本；默认实测原始样本范围约 −0.5959 ~ 0.5043。
+3. **归一化与格点量化**：先收集全部 16,384 个原始样本的真实最小值/最大值（不假设 Perlin 恰好落在 [−1, 1]），做仿射 `t = (原始值 − raw_min) / (raw_max − raw_min)`，再按上一节的格点规则量化：`level_index = clamp(round(t × (格点数 − 1)), 0, 格点数 − 1)`、`高度 = available_levels_m[level_index]`。归一化与量化都不改变顶点之间的高低次序；若样本极差为 0，会给出警告并退化为全部顶点落在最低格点。
+4. **地表网格**：16,384 个顶点 → 127×127 = 16,129 个四边形单元格；每个单元格按 `a→b→c` 与 `a→c→d` 拆成两个三角形，共 **32,258 个三角形**。顶点顺序为行主序，显式写入法线（高度场斜率 `(−∂h/∂x, 1, −∂h/∂z)` 归一化，内部用中心差分、边界用单侧差分；默认实测 16,384 个法线全部为单位向量且朝上，最小 Y 分量 0.4109）与 0–1 的 UV。Godot 以顺时针为正面，从上方看 a→b→c→d 为顺时针，三角面朝上。全部合并为一个 `ArrayMesh` 的单个三角面 surface。
 5. **网格线**：独立的 `Wireframe` 线图元网格含两个 surface：
    - 次网格线：每一行、每一列的相邻顶点连线，共 65,024 个线端点；颜色 `minor_line_color = (0.16, 0.2, 0.26, 0.42)`，启用 Alpha 混合、无光照着色。
    - 主网格线：索引能被 `major_grid_step = 8` 整除的行/列，加上最外圈，共 17 + 17 = 34 条线、8,636 个线端点；颜色 `major_line_color = (0.07, 0.09, 0.13, 1.0)`，不透明、无光照着色。
-   - 防闪烁抬升：次线比地表高 `wire_lift_m = 0.06 m`，主线再高 0.02 m（即 0.08 m）。`Surface` 投影，`Wireframe` 不投影，避免细线在阴影贴图里产生噪点。
-6. **切面侧壁与底座**：`Plinth/Skirt` 沿四条边逐段从边界顶点高度拉到 `y = 0`，每条边 127 段、每段 2 个三角形，共 1,016 个三角形、3,048 个顶点（顶点未复用），颜色 `skirt_color = (0.86, 0.845, 0.81, 1.0)`；`Plinth/BaseSlab` 是 `BoxMesh`，尺寸 `64.9 × 1.0 × 64.9 m`（地形 64 m 两侧各外扩 `plinth_rim_m = 0.45 m`），中心在 `y = −0.5 m`，颜色 `plinth_color = (0.8, 0.785, 0.75, 1.0)`。`show_plinth = false` 时整体隐藏。
-7. **材质**：地表是逐像素受光的 `StandardMaterial3D`：`albedo_color = surface_color = (0.92, 0.905, 0.875)`、`roughness = 0.9`、`metallic = 0.0`、`metallic_specular = 0.25`、背面剔除；切面与底座粗糙度分别为 0.93 与 0.95。高粗糙度 + 低金属度使表面没有塑料高光，起伏主要靠受光差异与投影表达。
+   - 防闪烁抬升：次线比地表高 `wire_lift_m = 0.06 m`，主线再高 0.02 m（即 0.08 m）。`Surface` 投影，`Wireframe` 不投影，避免细线在阴影贴图里产生噪点。抬升量在负高度区域同样适用。
+6. **切面侧壁与底座**：`base_top_y_m = min(0.0, height_min_m)`，默认最低高度 −4 m 时底座顶面在 y = −4 m（不再固定为 y = 0，因此不会盖住负地形）。`Plinth/BaseSlab` 为 `BoxMesh`，尺寸 `64.9 × 1.0 × 64.9 m`（地形 64 m 两侧各外扩 `plinth_rim_m = 0.45 m`），中心 `y = base_top_y_m − plinth_thickness_m × 0.5`（默认 −4.5 m，顶面 −4.0、底面 −5.0），颜色 `plinth_color = (0.8, 0.785, 0.75, 1.0)`、粗糙度 0.95。`Plinth/Skirt` 沿四条边逐段从边界顶点高度拉到 `base_top_y_m`，每条边 127 段、每段 2 个三角形，共 1,016 个三角形、3,048 个顶点（顶点未复用），颜色 `skirt_color = (0.86, 0.845, 0.81, 1.0)`、粗糙度 0.93；切面顶面在默认下实测 Y 范围 −4.000 ~ 8.000 米。法线与绕序在负高度下与正高度使用同一套规则；`show_plinth = false` 时整体隐藏。
+7. **白模材质**：地表是逐像素受光的 `StandardMaterial3D`：`albedo_color = surface_color = (0.92, 0.905, 0.875, 1.0)`、`roughness = 0.9`、`metallic = 0.0`、`metallic_specular = 0.25`、背面剔除、投射阴影。高粗糙度 + 低金属度使表面没有塑料高光，起伏主要靠格点台阶的受光差异与投影表达（两级平台构成明显“台阶白模”）。切面与底座投射阴影；线网格不投射阴影。
+8. **取景点**：`fit_points_m` 包含 16,384 个地表顶点（抬升到主网格线高度 0.08 m）+ 底座外扩方盒的 8 个真实角点（顶面 `base_top_y_m` 与底面 `base_top_y_m − plinth_thickness_m`）+ 每个湖泊方盒的 8 个角点。默认 2 湖共 `16,384 + 8 + 16 = 16,408` 个；无湖时 `16,392` 个。水体加入取景点，是为了让贴边湖泊也被完整取景。
 
-### 相机、交互与提示（`scripts/main.gd`）
+### 相机、稳定拖动与自动取景（`scripts/main.gd`）
 
-- **取景点**：`Terrain.fit_points_m` 由 16,384 个地表顶点（抬升到主线高度 0.08 m）加底座外扩方盒的 8 个角点组成，共 16,392 个。
-- **自动取景**：默认 yaw = 40°、pitch = 34°；按当前朝向迭代 5 轮移动注视点，使投影包围盒居中，再求让所有取景点落入 `view_fill_ratio = 0.86` 取景框所需的最小距离，并乘 1.02 作为安全余量。相机 FOV 34°，默认位置约 `(60.19, 54.85, 74.08)`。视口尺寸变化时会自动重新取景。
-- **实测取景结果**（1600×900）：16,392 个取景点全部位于 ±0.95 NDC 门槛内，NDC 范围 `X[−0.780, 0.781]`、`Y[−0.835, 0.847]`，最近景深 68.70 m（near = 0.5 m）；中心偏移 `(0.0005, 0.0058)`，四周留白约 左 11.0% / 右 11.0% / 上 7.7% / 下 8.2%。
-- **缩放与旋转边界**：`_zoom_factor` 由滚轮直接调整（每格 ×0.9，向下滚取倒数，限制在 0.45–2.1）；`R`/右键重置会把它恢复为 1.0；拖动与转台不改变倍率，只改 yaw/pitch，并按新朝向重算取景距离。因此倍率 ≥ 1 时旋转仍完整取景；推近到倍率 < 1 后旋转保持裁切状态，需 `R`/右键重置或滚轮拉远恢复。
-- **交互**：见[操作键位](#操作键位)。`_process` 仅在转台开启且未拖动时推进 yaw 并重新取景；`terrain_regenerated` 信号触发时刷新取景点并重新取景。
-- **UI**：整屏 `MarginContainer` 的左下角放置 `PanelContainer` 提示条（四周边距 28/24/28/24 px，深色半透明圆角底板，15 px 系统字体）；`set_hint_visible()` 供截图脚本隐藏/显示提示。
+- **内容区（NDC）**：界面隐藏时内容区为整视口，中心 `(0, 0)`、半宽高 `(0.86, 0.86)`（`view_fill_ratio = 0.86`）。界面可见时内容矩形为：左 24 px、右 = 视口宽 − 右侧预留（展开 372 / 折叠 240 px）、上 18 px、下 = 视口高 − 72 px（为提示区预留）。内容矩形的中心按视口映射为 NDC 中心（`center_x = center_px_x / 视口宽 × 2 − 1`、`center_y = 1 − center_px_y / 视口高 × 2`，即 Y 轴翻转，中心不乘 0.92）；内容矩形的宽/高按视口归一化后再各乘 `ui_content_fill_ratio = 0.92`（代码中 `clamp(ui_content_fill_ratio, 0.3, 0.98)`），得到 NDC 半宽/半高（`view_half_ndc = ((right − left)/视口宽 × content_fill, (bottom − top)/视口高 × content_fill)`）。1600×900 展开时独立推导为：中心 `(−0.2175, 0.0600)`、半宽高 `(0.6923, 0.8280)`，与运行时 `get_view_state()` 的 `view_center_ndc` / `view_half_ndc` 一致；1280×720 展开时为中心 `(−0.2719, 0.0750)`、半宽高 `(0.6354, 0.8050)`。
+- **取景**：默认 yaw = 40°、pitch = 34°；紧致取景从取景点包围盒中心出发，迭代 **6 轮**移动注视点使投影包围盒落到内容区中心，再做 1 次（合计 7 次）最小距离求解并乘 `1.02` 安全余量。转台取景：注视点取取景点包围盒中心，在当前 pitch 下每隔 15° 采样一圈共 24 个 yaw，取所需距离的最大值再乘 1.02，一次性算好支撑整圈旋转。相机 FOV 34°、near 0.5、far 800。
+- **何时重新取景**（`framing_rebuild_count` 只在以下低频时刻 +1）：初始化、按 R/右键重置、转台开关、地形重建、视口尺寸变化、面板折叠/展开、界面显隐、拖动释放/失焦后的下一帧（仅一次完整取景计算并开始过渡）。鼠标拖动热路径、松手过渡逐帧、转台逐帧旋转、滚轮缩放、日照滑杆变化都**不**增加该计数。
+- **拖动**：左键按下即锁定 `_framing_target` / `_framing_fit_distance`（以及当前缩放倍率）；`InputEventMouseMotion` 只把 `relative` 累加进 `_pending_drag_delta`，`_process` 每帧最多应用一次（修改 yaw/pitch 后以下降锁定值重放相机），因此同一帧内 100 次移动也只改变一次相机。松手后 `_pending_release_refit` 使下一帧调用 `_begin_settle_after_drag()`：只做一次完整取景计算（计数 +1），用 `release_settle_duration_sec`（默认 0.22 秒）的 smoothstep 从松手锁定取景平滑过渡到新取景；过渡逐帧 O(1) 插值且不重算取景，结束时 `settling=false`。独立验收第 35/36 项实测 400 次 motion 同步 `push_input` 循环约 14–23 ms（单事件约 36–57 µs，随机器负载波动；250 ms 只是防退化量级门槛，**不作为性能评分**，主性能证据见下方 v1/v2 对比）；松手第一帧计数仅 +1、过渡约 31–32 帧（约 0.21–0.22 秒墙钟）、相机总位移约 4.60 m、单帧最大位移约 0.22 m（约 4.7%–4.8%，要求 ≤40%）、路径/直线约 1.0000、结束后取景越界 0、保留 yaw/pitch/zoom。
+- **滚轮**：`_zoom_factor = clamp(_zoom_factor × factor, 0.45, 2.1)`，只更新相机位置（`_apply_camera_transform`），O(1) 完成，不重算取景；拖动中被忽略。实测上滚两格 1.000 → 0.810、下滚一格 → 0.900，连续 30 格上滚钳制在 0.45。
+- **转台**：按空格时 `_turntable_enabled` 取反并 `_refit_current_context()` 一次；`_process` 仅在转台开启且未拖动、未处于松手过渡时推进 yaw（8°/s）并以锁定的取景值重放相机；独立验收逐帧核对 10 帧：每帧计数不增、非拖动/非过渡、注视点/距离/pitch/zoom 不变、yaw 持续推进（累计约 1.06°、单帧最小约 0.0155°）、相机公式正确；独立按 0°~345° 24 个方向核算，锁定距离 183.843 对整圈最大所需 180.239，比值 1.0200（不裁切）。
+- **界面与交互**：`set_hint_visible(bool)` 控制整个 UI（面板 + 提示）显隐并触发一次取景；面板 `collapsed_changed` 触发 `_refit_current_context()`；窗口尺寸变化触发取景；`ui_content_fill_ratio` 等参数见参数表。左下角提示条本体仍由场景定义，文字与运行结果逐字一致。
 
 ### 光照与环境（`scenes/main.tscn`）
 
-- **天空背景**：`ProceduralSkyMaterial` 顶部 `(0.3, 0.38, 0.5)`、地平线 `(0.58, 0.65, 0.73)`；`Environment.background_mode = 2`（`BG_SKY`）。
-- **环境光**：颜色 `(0.62, 0.69, 0.82)`、能量 0.42（`ambient_light_source = 2`，即 COLOR）；反射光来源关闭（`reflected_light_source = 1`，即 DISABLED）；色调映射为 Filmic（`tonemap_mode = 2`），曝光 0.9。
+- **天空背景**：`ProceduralSkyMaterial` 顶部 `(0.3, 0.38, 0.5)`、地平线 `(0.58, 0.65, 0.73)`、`sky_curve = 0.15`、`sky_energy_multiplier = 1.0`；地面底部 `(0.11, 0.145, 0.2)`、地平线 `(0.47, 0.54, 0.63)`、`ground_curve = 0.12`、`ground_energy_multiplier = 1.0`、`sun_angle_max = 30`、`sun_curve = 0.15`。`Environment.background_mode = 2`（`BG_SKY`）。
+- **环境光**：颜色 `(0.62, 0.69, 0.82)`、能量 0.42（`ambient_light_source = 2`，COLOR）；反射光来源关闭（`reflected_light_source = 1`，DISABLED）；色调映射为 Filmic（`tonemap_mode = 2`），曝光 0.9、白点 1.0。
 - **SSAO**：开启，半径 1.2、强度 1.6、幂 1.4、细节 0.5、地平线 0.06、锐度 0.98。
-- **主光 `Sun`**：方向光，旋转 `(−40, −48, 0)`°、暖白色 `(1, 0.96, 0.9)`、能量 1.5；开启阴影，四分割 PSSM（`directional_shadow_mode = 2`），分割 0.1 / 0.25 / 0.55、混合分割、`fade_start = 0.85`、最远 240 m、`shadow_bias = 0.05`、`shadow_normal_bias = 1.5`、`shadow_blur = 1.3`；实测照射方向约 `(0.57, −0.64, −0.51)`，自上而下。
-- **补光 `FillLight`**：方向光，旋转 `(−24, 140, 0)`°、冷色 `(0.7, 0.8, 1)`、能量 0.28、`light_specular = 0.0`、不投影；用于托起背光面的冷暖层次。
+- **主光 `Sun`**：方向光，旋转 `(−40, −48, 0)°`、暖白色 `(1, 0.96, 0.9)`、能量 1.5；开启阴影，四分割 PSSM（`directional_shadow_mode = 2`）、分割 0.1 / 0.25 / 0.55、混合分割、`fade_start = 0.85`、最远 240 m、`shadow_bias = 0.05`、`shadow_normal_bias = 1.5`、`shadow_blur = 1.3`；实测照射方向约 `(0.57, −0.64, −0.51)`，自上而下（暖色 R>G>B）。阴影贴图分辨率按项目设置为 2048。
+- **补光 `FillLight`**：方向光，旋转 `(−24, 140, 0)°`、冷色 `(0.7, 0.8, 1)`、能量 0.28、`light_specular = 0.0`、不投影（冷色 B>G>R），用于托起背光面的冷暖层次。
+- **太阳滑杆**：三组滑杆只改 `Sun.light_energy` 与 `Sun.rotation`，不触碰环境、地形与相机取景。
+
+## 性能实测（v1 vs v2）
+
+### 输入热路径：v1（git HEAD）vs v2
+
+测量由只读子任务完成（结果经我复核）：用同一份临时 SceneTree harness，加载主场景、根视口 1600×900、预热 8 帧；左键按下后连续投递 400 次 `InputEventMouseMotion`（相对位移 (2, −1)、左键掩码、位置在 (700..759, 450..469) 内循环），计时只包住这 400 次同步 `push_input` 循环（不含场景加载、首帧、按下/松开、松手后过渡帧与 GPU）。v1 基线用只读 `git archive` 把 HEAD（`e1705e8`，v1 提交）导出到临时目录后运行。本次（task-16 复测，task-15 平滑过渡实现之后）每版本跑了 6 个正式进程：先顺序 3+3（当时后台负载较高），再做 **3 对交替配对**（主推口径）；试跑不计。
+
+**交替配对组（主推口径）**
+
+| 指标 | v1（HEAD 基线） | v2（当前 task-15 后） |
+| --- | --- | --- |
+| 400 次 motion 三轮耗时 | 7,777.65 / 7,427.06 / 8,608.33 ms | 16.84 / 17.10 / 24.22 ms |
+| 中位数 / 均值 | 7,777.65 / 7,937.68 ms | 17.10 / 19.39 ms |
+| 单事件平均 | 约 19.84 ms | 约 48.47 µs |
+| 加速比（中位 / 均值） | — | **454.8× / 409.4×**（逐对 461.9× / 434.3× / 355.4×） |
+| 每 400 事件节省 | — | 约 7,918 ms（−99.76%） |
+| 结束时视角（两边一致） | yaw 40°→−136°、pitch 34°→8° | yaw 40°→−136°、pitch 34°→8° |
+| 取景重建计数 | v1 无该属性 | 按下前 1 → 循环后仍 1 → 松手后第 1 帧 2（仅 +1）→ 过渡结束仍 2 → 再等 2 帧仍 2 |
+
+- **顺序组（高后台负载，供参考）**：v1 13,364.83 / 11,167.57 / 8,077.64 ms（中位 11,167.57、均值 10,870.01；首轮受其它进程干扰），v2 19.37 / 16.75 / 22.10 ms（中位 19.37、均值 19.41）；中位/均值比 576.5× / 560.1×。**合并 6 轮**：v1 中位 8,342.99 / 均值 9,403.85 ms，v2 中位 18.235 / 19.40 ms，中位/均值比 457.5× / 484.8×（v2 范围 16.75–24.22 ms）。上一轮（task-12）测量为 v1 中位 7,480.33 ms / v2 中位 18.29 ms（约 409×）；本轮后台负载较高，绝对耗时存在波动。**建议引用：交替配对组约 409–455×（中位约 455×、均值约 409×；保守口径约 409×），每 400 事件省约 7.9 秒、降幅约 99.76%；量级为数百倍。**
+- **一致性与 v2 松手过渡（六轮）**：两版结束 yaw/pitch 完全一致；地表采样点数 v1 16,392 / v2 16,408（v2 多 2 湖 ×8 角点，+0.10%）；12/12 正式进程退出码 0。v2 六轮均为：松手后第 1 帧 `settling=true`、`settle_progress=0.000`、计数 +1（2），过渡 26–29 帧 / 171.7–192.4 ms，逐帧取景重建计数违规 0，相机总位移与路径累计均 28.3928 m，单帧最大位移 1.451–2.399 m（占总位移 5.1%–8.5%，无单帧瞬移），结束 `settling=false`、计数仍 2，再等 2 帧相机变换不变（位置变化 0.000000 m）；注视点 (14.72, −7.83, −2.78) → (−10.88, −4.15, 9.10)、自动取景距离 123.863 → 123.648。v1 无计数/settling 字段（判空标注），其松手后第 2 帧再等 2 帧的相机同样稳定。
+- **限制**：这是无头（无 GPU 渲染）下纯 CPU 事件处理耗时，不代表真实窗口渲染帧率；v2 松手过渡帧不计入循环；绝对数值受机器与后台负载影响（本轮测量期间本机有其它后台进程、CPU 瞬时负载波动 0–64%，首组 v1 首轮 13.36 s 即受干扰）。该对比只用于证明“v1 每个 motion 做 O(顶点数) 取景重算 vs v2 只累加位移”的量级差异，不是性能评分门槛。
+
+### 自带基准（`scripts/benchmark_performance.gd`，只测不判）
+
+```powershell
+& $godot --headless --path $project --script res://scripts/benchmark_performance.gd
+```
+
+默认 400 次拖动事件 + 松手平滑过渡段 + 120 帧静止/转台（task-15 后的实测；无头，本机；墙钟约 2.8 秒，退出码 0）：
+
+| 场景 | 实测 |
+| --- | --- |
+| 拖动热路径（400 次 motion） | 23.230 ms（单事件 58.08 µs）；取景计数 1 → 拖动中 1 → 松手开始过渡 2（仅 +1）；枢轴与取景距离锁定=true；yaw 40.00° → −136.00°、pitch=8.00° |
+| 松手平滑过渡 | 松手帧相机位移 0.00000 m（settling=true）；过渡 28 帧 / 186.0 ms；注视点移动 28.465 m、自动取景距离 123.863 → 123.648；相机总位移 28.393 m、路径累计 28.393 m、单帧最大位移 1.605 m（占总位移 5.7%）；过渡期间取景重建计数保持 2（逐帧违规 0）；结束后 settling=false |
+| 静止 120 帧 | 平均 6.900 ms（144.9 FPS），最大 7.195 ms；>20 ms 帧 0、>25 ms 帧 0 |
+| 转台 120 帧 | 平均 6.843 ms（146.1 FPS），最大 7.076 ms；>20 ms 帧 0、>25 ms 帧 0；取景计数 3 → 开启后 4 → 测量结束 4（逐帧增量为 0）；yaw=47.11°、pitch=34.00° |
+
+> 该脚本只打印测量结果，不设失败门槛（只在主场景加载失败时退出 1）；无头帧时间只是纯 CPU 参考，真实显示帧率以实际窗口/GPU 为准。独立验收第 35 项的 250 ms 门槛只是防止量级退化的宽门槛（当前约 17–23 ms），**不是性能评分**；主性能证据是上表的 v1/v2 同 harness 对比。
 
 ## 参数表
 
-以下默认值取自当前代码与场景文件。生成器与相机脚本的导出参数都可以在运行时的检查器里修改；修改后如需地形重建，见[已知限制](#已知限制)。
+以下默认值取自当前代码与场景文件。生成器与相机脚本的导出参数都可以在运行时的检查器里修改；修改后如需重建地形，见[已知限制](#已知限制)。
 
-### `scripts/terrain_generator.gd` 导出参数
+### `scripts/terrain_generator.gd` 导出参数（22 个）
 
 | 字段 | 默认值 | 范围 / 说明 |
 | --- | --- | --- |
 | `grid_vertices_per_side` | `128` | `@export_range(2, 512, 1)`；每边顶点数，单元格数为 `(n−1)²` |
-| `terrain_size_m` | `64.0` | `@export_range(4.0, 400.0, 0.5)`；XZ 平面边长（米） |
-| `height_range_m` | `11.0` | `@export_range(1.0, 60.0, 0.5)`；归一化后的地表总高差（米），最低 0 m、最高等于该值 |
-| `noise_seed` | `20261227` | 随机种子，同参数同种子逐顶点可复现 |
-| `noise_frequency` | `0.035` | `@export_range(0.001, 0.5, 0.001)`；基础频率（1/米），约对应 28.57 m 主波长 |
-| `fractal_octaves` | `5` | `@export_range(1, 10, 1)`；FBm 倍频层数 |
+| `terrain_size_m` | `64.0` | `@export_range(4.0, 400.0, 0.5)`；XZ 平面边长（米），顶点间距 `64/127 ≈ 0.5039 m` |
+| `max_height_m` | `11.0` | `@export_range(-50.0, 50.0, 0.1)`；允许范围上限（米）；不在格点上时向内取整 |
+| `min_height_m` | `-4.0` | `@export_range(-50.0, 50.0, 0.1)`；允许范围下限（米）；默认负高度以形成洼地与湖泊 |
+| `height_interval` | `1` | `@export_range(1, 20, 1)`；格点间隔（米），格点 = 1 + k × 间隔（锚定 1） |
+| `noise_seed` | `20261227` | FastNoiseLite 种子；同种子 + 同参数 + 同网格密度逐顶点可复现 |
+| `noise_frequency` | `0.026` | `@export_range(0.001, 0.5, 0.001)`；基础频率（1/米），主波长约 38.46 m |
+| `fractal_octaves` | `3` | `@export_range(1, 10, 1)`；FBm 倍频层数 |
 | `fractal_gain` | `0.5` | `@export_range(0.1, 0.95, 0.01)`；每层振幅衰减系数 |
 | `fractal_lacunarity` | `2.0` | `@export_range(1.1, 4.0, 0.05)`；每层频率倍率 |
 | `surface_color` | `Color(0.92, 0.905, 0.875, 1.0)` | 地表颜色（略偏暖的浅白） |
 | `minor_line_color` | `Color(0.16, 0.2, 0.26, 0.42)` | 次网格线颜色（半透明深石板灰，Alpha 混合） |
 | `major_line_color` | `Color(0.07, 0.09, 0.13, 1.0)` | 主网格线颜色（不透明深墨色） |
-| `wire_lift_m` | `0.06` | `@export_range(0.0, 0.3, 0.005)`；网格线相对地表的抬升量（米）；主线在此基础上再高 0.02 m |
+| `wire_lift_m` | `0.06` | `@export_range(0.0, 0.3, 0.005)`；网格线相对地表的抬升量（米）；主线再高 0.02 m |
 | `major_grid_step` | `8` | `@export_range(2, 32, 1)`；每多少格出现一条主线（最外圈强制为主线） |
 | `show_plinth` | `true` | 是否显示切面侧壁与底座 |
 | `plinth_rim_m` | `0.45` | `@export_range(0.0, 2.0, 0.05)`；底座伸出地形的宽度（米） |
-| `plinth_thickness_m` | `1.0` | `@export_range(0.1, 3.0, 0.05)`；底座厚度（米），从 y = 0 向下延伸 |
+| `plinth_thickness_m` | `1.0` | `@export_range(0.1, 3.0, 0.05)`；底座厚度（米），从 `base_top_y_m` 向下延伸 |
 | `skirt_color` | `Color(0.86, 0.845, 0.81, 1.0)` | 切面侧壁颜色 |
 | `plinth_color` | `Color(0.8, 0.785, 0.75, 1.0)` | 底座颜色 |
+| `water_color` | `Color(0.04, 0.68, 0.82, 0.42)` | 水体颜色（青色，Alpha 0.42 → ALPHA 透明混合）；水体不投影、共用一份材质 |
+| `water_bottom_margin_m` | `0.05` | `@export_range(0.0, 0.3, 0.005)`；水体底面相对所属洼地最低顶点再向下延伸的余量（米） |
 
-### `scripts/main.gd` 导出参数
+其他重要公开字段/常量（非导出）：`water_level_m = 0.0`（固定水位）、`water_basin_count`、`water_records`、`negative_vertex_count`、`fit_points_m`、`heights_m`、`base_top_y_m`、`available_levels_m`、`height_interval_used`、`height_fallback_used`、`height_settings_note`、`generation_count`、`effective_min_height_m` / `effective_max_height_m`、`requested_min_height_m` / `requested_max_height_m`、`noise_type_used`、`raw_noise_min` / `raw_noise_max`、`height_min_m` / `height_max_m` / `height_mean_m`、`vertex_count` / `quad_count` / `triangle_count`、`surface_instance` / `wire_instance` / `plinth_root` / `water_root` / `water_material`；信号 `terrain_regenerated`；方法 `generate_terrain()`、`get_bounds_m()`。
+
+### `scripts/main.gd` 导出参数（10 个）
 
 | 字段 | 默认值 | 范围 / 说明 |
 | --- | --- | --- |
 | `default_yaw_deg` | `40.0` | `@export_range(-180.0, 180.0, 0.5)`；默认水平环绕角（度） |
-| `default_pitch_deg` | `34.0` | `@export_range(8.0, 85.0, 0.5)`；默认俯视角（度）；实际应用时还会被钳制在 8–80° |
-| `view_fill_ratio` | `0.86` | `@export_range(0.5, 0.95, 0.01)`；主体在画面中的最大填充率；内部应用时钳制在 0.3–0.98 |
+| `default_pitch_deg` | `34.0` | `@export_range(8.0, 85.0, 0.5)`；默认俯视角（度）；应用时另被钳制在 8–80° |
+| `default_zoom_factor` | `1.0` | `@export_range(0.45, 2.1, 0.01)`；默认缩放倍率（相对自动取景距离）；截图工具可用 `--zoom` 覆盖 |
+| `view_fill_ratio` | `0.86` | `@export_range(0.5, 0.95, 0.01)`；界面隐藏时主体的取景填充率；实际使用钳制在 0.3–0.98 |
+| `ui_content_fill_ratio` | `0.92` | `@export_range(0.5, 0.98, 0.01)`；界面可见时主体在扣除面板/提示区后的内容矩形内的填充率 |
 | `drag_sensitivity_deg_per_pixel` | `0.22` | `@export_range(0.05, 1.0, 0.01)`；拖动灵敏度（度/像素） |
 | `turntable_speed_deg_per_second` | `8.0` | `@export_range(0.0, 60.0, 0.5)`；空格转台速度（度/秒） |
 | `zoom_step_factor` | `0.9` | `@export_range(0.4, 1.0, 0.01)`；每滚一格的缩放系数，向下滚使用其倒数 |
-| `zoom_limits` | `Vector2(0.45, 2.1)` | 缩放倍率的上下限（相对自动取景距离）；滚轮是唯一直接调整倍率的操作，`R`/右键重置会恢复为 1.0，旋转不改变倍率：倍率 ≥ 1 时旋转仍完整取景，推近到 < 1 后旋转保持裁切，需 `R`/右键重置或滚轮拉远恢复 |
+| `zoom_limits` | `Vector2(0.45, 2.1)` | 缩放倍率上下限（相对自动取景距离）；滚轮是唯一直接调整倍率的操作，`R`/右键重置恢复 1.0，旋转不改变倍率；拖动中锁定取景、松手后经 0.22 秒平滑过渡重新取景（详见[操作键位](#操作键位)） |
+| `release_settle_duration_sec` | `0.22` | `@export_range(0.12, 0.40, 0.01)`；拖动松手后从锁定取景平滑过渡到重新取景的时长（秒），smoothstep 缓入缓出；过渡由松手时唯一一次完整取景驱动，逐帧仅 O(1) 插值、不重算取景 |
 
-其他固定常量：pitch 安全范围 `_MIN_PITCH_DEG = 8.0`、`_MAX_PITCH_DEG = 80.0`；取景安全距离乘数 `1.02`；取景迭代 5 轮。
+其他固定常量与公开接口：pitch 安全范围 `_MIN_PITCH_DEG = 8.0`、`_MAX_PITCH_DEG = 80.0`；内容区边距 左 24 / 上 18 / 底部预留 72 px，最小内容尺寸 120 px；取景迭代 6 轮 + 末尾 1 次距离求解并乘 1.02；`get_view_state()` 返回 13 个键：`target`、`fit_distance`、`zoom_factor`、`zoom_distance`、`yaw_deg`、`pitch_deg`、`dragging`、`turntable_enabled`、`settling`、`settle_progress`、`framing_rebuild_count`、`view_center_ndc`、`view_half_ndc`；公开字段 `settling`、`framing_rebuild_count`；`set_hint_visible(bool)`；默认取景点 16,408 个。松手过渡期间 `settling=true`、`settle_progress` 随已用时间单调递增；完成时 `settling=false` 且该字段返回 0（不要把结束后的值当作 1，验收取末次 `settling=true` 的采样）；过渡中开始新拖动会取消过渡并把当前插值取景作为新锁定；重置、地形重建、面板折叠/展开、界面显隐与视口变化会取消过渡并立即应用新取景。
 
-### 场景、环境与 UI（`scenes/main.tscn`、`project.godot`）
+### 面板与场景固定参数（`scripts/control_panel.gd`、`scenes/main.tscn`、`project.godot`）
 
 | 位置 | 参数 | 当前值 |
 | --- | --- | --- |
-| `project.godot` | `application/config/name` | `柏林噪声地形白模` |
-| `project.godot` | `application/run/main_scene` | `res://scenes/main.tscn` |
-| `project.godot` | `application/config/features` | `"4.8"`、`"Forward Plus"` |
-| `project.godot` | `display/window/size/viewport_width` × `..._height` | 1600 × 900 |
-| `project.godot` | `rendering/renderer/rendering_method` | `forward_plus` |
-| `project.godot` | `rendering/anti_aliasing/quality/msaa_3d` | `2`（4× MSAA，枚举含义经引擎常量核实） |
-| `project.godot` | `rendering/lights_and_shadows/directional_shadow/size` | 4096 |
-| `project.godot` | `rendering/environment/defaults/default_clear_color` | `(0.11, 0.14, 0.19)` |
-| `project.godot` | `application/boot_splash/show_image` / `bg_color` | `false` / `(0.11, 0.14, 0.19)` |
-| `ProceduralSkyMaterial` | 天空 / 地面 | 顶部 `(0.3, 0.38, 0.5)`、地平线 `(0.58, 0.65, 0.73)`，`sky_curve = 0.15`，`sky_energy_multiplier = 1.0`；底部 `(0.11, 0.145, 0.2)`、地平线 `(0.47, 0.54, 0.63)`，`ground_curve = 0.12`，`ground_energy_multiplier = 1.0`；`sun_angle_max = 30.0`、`sun_curve = 0.15` |
-| `Environment` | 背景 | `background_mode = 2`（`BG_SKY`），天空为上面的 `ProceduralSkyMaterial` |
-| `Environment` | 环境光 | `ambient_light_source = 2`（COLOR）、颜色 `(0.62, 0.69, 0.82)`、能量 0.42、`ambient_light_sky_contribution = 0.0`；`reflected_light_source = 1`（DISABLED） |
-| `Environment` | 色调映射 | `tonemap_mode = 2`（FILMIC）、`tonemap_exposure = 0.9`、`tonemap_white = 1.0` |
-| `Environment` | SSAO | `ssao_enabled = true`、`ssao_radius = 1.2`、`ssao_intensity = 1.6`、`ssao_power = 1.4`、`ssao_detail = 0.5`、`ssao_horizon = 0.06`、`ssao_sharpness = 0.98` |
-| `Sun` | 方向与颜色 | `rotation_degrees = (−40, −48, 0)`、`light_color = (1, 0.96, 0.9)`、`light_energy = 1.5` |
-| `Sun` | 阴影 | `shadow_enabled = true`、`shadow_bias = 0.05`、`shadow_normal_bias = 1.5`、`shadow_blur = 1.3` |
-| `Sun` | 分割阴影 | `directional_shadow_mode = 2`（PSSM 4 分割）、`directional_shadow_split_1/2/3 = 0.1 / 0.25 / 0.55`、`directional_shadow_blend_splits = true`、`directional_shadow_fade_start = 0.85`、`directional_shadow_max_distance = 240.0` |
-| `FillLight` | 方向与颜色 | `rotation_degrees = (−24, 140, 0)`、`light_color = (0.7, 0.8, 1)`、`light_energy = 0.28`、`light_specular = 0.0`（未开启阴影） |
-| `Camera3D` | 镜头 | `current = true`、`fov = 34.0`、`near = 0.5`、`far = 800.0` |
-| `UI/HintArea` | 布局 | 铺满视口（`anchors_preset = 15`），边距 左 28 / 上 24 / 右 28 / 下 24 px |
-| `UI/HintPanel` | 样式 | `StyleBoxFlat` 背景 `(0.055, 0.075, 0.105, 0.72)`、圆角 8 px、内边距 左/上/右/下 = 16/9/16/9 px，位于左下角 |
-| `UI/HintLabel` | 字体 | 字号 15、字色 `(0.93, 0.95, 0.98)`；`SystemFont` 回退列表：`Microsoft YaHei UI`、`Microsoft YaHei`、`Noto Sans CJK SC`、`PingFang SC`、`sans-serif` |
-| `UI/HintLabel` | `text` | `左键拖动：环绕视角    滚轮：缩放    R/右键：重置视角    空格：自动旋转    Esc：退出` |
+| `control_panel.gd` | 面板宽度 / 边距 / 间隙 | 展开 `EXPANDED_WIDTH_PX = 336`、折叠 `COLLAPSED_WIDTH_PX = 204`、`PANEL_EDGE_MARGIN_PX = 20`、`PANEL_RIGHT_GAP_PX = 16` |
+| `control_panel.gd` | 种子范围 / 默认 | `SEED_MIN = 0`、`SEED_MAX = 2147483647`、`DEFAULT_SEED = 20261227` |
+| `control_panel.gd` | 高度范围 / 步长 / 默认 | ±`HEIGHT_LIMIT_M = 50` 米、步长 `HEIGHT_STEP_M = 0.1`、`DEFAULT_MAX_HEIGHT_M = 11.0`、`DEFAULT_MIN_HEIGHT_M = -4.0`、`DEFAULT_INTERVAL_M = 1` |
+| `control_panel.gd` | 间隔范围 / 步长 / 默认 | `INTERVAL_MIN_M = 1`、`INTERVAL_MAX_M = 20`、`INTERVAL_STEP_M = 1.0`、`DEFAULT_INTERVAL_M = 1` |
+| `control_panel.gd` | 日照范围 / 步长 / 默认 | 强度 0–4、步长 0.05、默认 1.5；高度 0–85°、步长 1°、默认 40°；方向 0–360°、步长 1°、默认 312° |
+| `control_panel.gd` | 面板文字 | 标题“地形控制台”；分组“地形高度”“日照”；字段“种子/随机种子/最高高度（米）/最低高度（米）/变化值间隔（米）/应用高度/日照强度/日照高度/日照方向”；折叠按钮“收起/展开”；状态“当前种子 20261227 已生效”“实际生效：−4.00 ~ 11.00 米（锚点 1、间隔 1 米，共 16 个格点）”“湖泊：2 处 · 负高度顶点 2446 个（水位 0 米）” |
+| `control_panel.gd` | 字号（px） | 标题 18、分组/字段/数值 13、控件 14、状态 12、说明 11（`FONT_SIZE_HINT=11`，最小辅助文字）；提示条 `HintLabel` 15（场景） |
+| `project.godot` | 名称 / 描述 / 主场景 | `柏林噪声地形白模` / v2 描述 / `res://scenes/main.tscn` |
+| `project.godot` | 窗口 / 渲染器 / 特性 | 1600×900 / `forward_plus` / `"4.8"`、`"Forward Plus"` |
+| `project.godot` | 画质档位 | `msaa_3d = 1`（2× MSAA）、`screen_space_aa = 0`（关闭）、`directional_shadow/size = 2048`、清屏色 `(0.11, 0.14, 0.19)` |
+| `scenes/main.tscn` | UI 容器边距 | `PanelArea` 20 px（四边）；`HintArea` 左/上/右/下 = 28/24/28/24 px |
+| `scenes/main.tscn` | 提示条样式 / 字体 / 文本 | `StyleBoxFlat` 背景 `(0.055, 0.075, 0.105, 0.72)`、圆角 8 px、内边距 16/9/16/9 px；`SystemFont` 回退 `Microsoft YaHei UI`、`Microsoft YaHei`、`Noto Sans CJK SC`、`PingFang SC`、`sans-serif`；15 px、字色 `(0.93, 0.95, 0.98)`；文本“左键拖动：环绕视角    滚轮：缩放    R/右键：重置视角    空格：自动旋转    Esc：退出” |
+| `scenes/main.tscn` | `ProceduralSkyMaterial` | 顶部 `(0.3, 0.38, 0.5)`、地平线 `(0.58, 0.65, 0.73)`、曲线 0.15、能量 1.0；地面底部 `(0.11, 0.145, 0.2)`、地平线 `(0.47, 0.54, 0.63)`、曲线 0.12、能量 1.0；`sun_angle_max = 30`、`sun_curve = 0.15` |
+| `scenes/main.tscn` | `Environment` | `background_mode = 2`（BG_SKY）；环境光颜色 `(0.62, 0.69, 0.82)`、能量 0.42、`ambient_light_source = 2`、`ambient_light_sky_contribution = 0.0`、`reflected_light_source = 1`；Filmic、曝光 0.9、白点 1.0；SSAO 开启（半径 1.2、强度 1.6、幂 1.4、细节 0.5、地平线 0.06、锐度 0.98） |
+| `scenes/main.tscn` | `Sun` | `rotation_degrees = (−40, −48, 0)`、`light_color = (1, 0.96, 0.9)`、`light_energy = 1.5`；`shadow_enabled = true`、`shadow_bias = 0.05`、`shadow_normal_bias = 1.5`、`shadow_blur = 1.3`；`directional_shadow_mode = 2`（四分割）、分割 0.1/0.25/0.55、混合分割、`fade_start = 0.85`、最远 240 m |
+| `scenes/main.tscn` | `FillLight` | `rotation_degrees = (−24, 140, 0)`、`light_color = (0.7, 0.8, 1)`、`light_energy = 0.28`、`light_specular = 0.0`（未开启阴影） |
+| `scenes/main.tscn` | `Camera3D` | `current = true`、`fov = 34.0`、`near = 0.5`、`far = 800.0` |
 
 ## 校验方法
 
-### 1. 实现方自检（`scripts/verify_terrain.gd`，27 项）
+### 1. 实现方自检（`scripts/verify_terrain.gd`，61 项，参考）
 
-脚本自带的无头自检，覆盖场景节点、网格规模、逐顶点噪声复算、高度统计、法线、绕序、网格线、材质、环境灯光（含暖色主光 R>G>B 与冷色补光 B>G>R 的断言）、底座、默认取景、拖动/滚轮/重置/转台交互，以及 `scripts/` 目录下 4 个 `.gd` 的中文注释（当前 173 条）。注释审计范围只限 `scripts/`；`validation/` 下的 2 个脚本由独立验收第 19 项审计。自检末尾会显式打印 `[自检范围]` 说明这一点。
+脚本自带的无头自检，覆盖：场景节点与中文控制面板控件、初始 UI 数值与场景一致、128×128 网格与 127×127 单元格、顶点排布与四边形拆分、`TYPE_PERLIN`/`FRACTAL_FBM` 3 层与逐顶点复算（含格点量化）、默认高度格点/范围/统计、高度状态说明、法线与绕序、网格线层次与抬升、白模材质与投影分工、环境/主光/补光（含暖色主光 R>G>B、冷色补光 B>G>R 断言）、负高度底座与切面、独立 4 邻域 BFS 湖泊、方盒几何/覆盖/记录（含逐顶点虚拟单元格外沿覆盖核对）、水体材质与不投影、取景点含底座与水体、种子同值复现/改值重建/随机/非法文本恢复（含空串、`-`、`abc`、`-5`、`12.5`、`+42`、`2147483648`、80/300 位超长数字；全程经面板安全预检、不触发引擎 ERROR）、合法种子提交（777 与边界 0 / 2147483647 / 042，经动态 `apply()` 安全路径，真实断言 `generation_count` 与高度变化）、高度间隔 2 与取整、无格点降级、交换、恢复默认、底座/取景/湖泊同步、日照三滑杆映射与不重建、拖动锁定、松手后 0.22 秒平滑过渡（含过渡中右键重置、新拖动、滚轮、种子重建的确定性行为与无单帧瞬移）、R/右键重置、滚轮、转台 24 方向取景（30 帧真实逐帧断言：每帧重建计数不增、yaw 持续推进）、面板布局（1600×900）、界面可见内容区取景、折叠/展开、隐藏/显示界面、1280×720 适配与恢复、`scripts/` 目录 6 个 `.gd` 的中文注释（当前 **606 条**：benchmark_performance 32、capture_screenshot 17、control_panel 257、main 115、terrain_generator 109、verify_terrain 76）。
 
 ```powershell
 & $godot --headless --path $project --script res://scripts/verify_terrain.gd
@@ -204,15 +326,15 @@ Main (Node3D, scripts/main.gd)
 预期末尾两行（实测）：
 
 ```text
-[自检汇总] 通过 27 项，失败 0 项。
-[自检范围] 中文注释审计仅覆盖 scripts/ 目录下的 4 个 .gd（173 条注释）；全工程共 6 个脚本，其余 2 个（validation/）由独立验收负责。
+[自检汇总] 通过 61 项，失败 0 项。
+[自检范围] 中文注释审计仅覆盖 scripts/ 目录下的 6 个 .gd；validation/ 等其余脚本由独立验收负责。
 ```
 
-退出码 0。
+退出码 0；本机多次复跑约 2.9–3.4 秒（task-20 实测工程目录 3376 ms；工程外 cwd 2949 ms；task-16 收尾为 3129/3159 ms）。自检的注释审计范围只限 `scripts/`（6 个 `.gd`、606 条）；`validation/` 下的 2 个脚本由独立验收第 44 项审计（全工程 8 个脚本；其中 `scripts/` 6 个 `.gd` + `validation/acceptance_check.gd` + `validation/run_acceptance.ps1`）。
 
-### 2. 独立验收（`validation/acceptance_check.gd`，20 项，推荐）
+### 2. 独立验收（`validation/acceptance_check.gd`，45 项，推荐）
 
-由质量成员独立编写，**不调用也不复述** `scripts/verify_terrain.gd` 的结论：验收所需的设计期望值（128、64 m、11 m、种子 20261227、频率 0.035、5 层、增益 0.5、倍率 2.0 等）写死在验收脚本顶部，网格/极差从实际顶点测量，并用一份新建的独立 `FastNoiseLite` 重采样全部 16,384 个顶点复算高度。验收脚本对工程只读，可用时以非零退出码表示失败。
+由质量成员独立编写、从零重写，**不调用也不复述** `scripts/verify_terrain.gd` 的结论：验收所需的设计期望值（128、64 m、默认种子 20261227、频率 0.026、3 层、高度 11/−4/间隔 1 → 16 个格点、−3..9/7 个格点、降级 1.5 m、2 个湖泊 2,409/37、2,446 个负顶点等）写死在验收脚本顶部常量中；网格/高度/湖泊从实际网格顶点与高度数组独立测量，并用一份新建的独立 `FastNoiseLite`（`TYPE_PERLIN` + `FRACTAL_FBM` 同参数）重采样全部 16,384 个顶点复算量化高度；湖泊用脚本自己的 4 邻域 BFS 复算。验收脚本不写工程源码/文档/截图；Godot 加载脚本时可能生成/刷新 `.uid` 附带文件（Godot 4.4+ 自动生成、随脚本纳入版本库，如 `validation/acceptance_check.gd.uid`、`scripts/*.gd.uid`）与已被忽略的 `.godot/` 缓存；以退出码表示通过/失败。
 
 **一键运行**（Windows PowerShell 5.1 实测；本机没有 `pwsh`）：
 
@@ -228,109 +350,147 @@ powershell -NoProfile -ExecutionPolicy Bypass -File 'D:\!!!something\maybe tools
 & $godot --headless --path $project --script res://validation/acceptance_check.gd
 ```
 
-**预期输出结尾**（本次实测，20 项全部通过）：
+**预期输出结尾**（实测，45 项全部通过）：
 
 ```text
-[验收汇总] 通过 20 项，失败 0 项，共 20 项（应检查 20 项）。
-[验收结论] 通过：20 项独立检查全部通过。
+[验收汇总] 通过 45 项，失败 0 项，共 45 项（应检查 45 项）。
+[验收结论] 通过：45 项独立检查全部通过。
 ```
 
-**退出码**：Godot 直接运行时 0 = 全部通过、1 = 存在失败项（依赖主场景的检查项若无法执行，会逐项记为 `[失败] … 未执行`）；包装脚本另外用 2 表示“未找到可用的 Godot 4.8 或工程路径异常”。无头运行本机约 0.5–0.7 秒（Godot 部分；本轮多次复跑 546–689 ms）。
+**退出码**：Godot 直接运行时 0 = 全部通过、1 = 存在失败项（依赖主场景的检查项若无法执行，会逐项记为 `[失败] … 未执行`）；包装脚本另外用 2 表示“未找到可用的 Godot 4.8 或工程路径异常”。本机直接运行约 3.0–3.3 秒（task-20 实测工程目录 3255 ms；工程外 cwd 2955 ms）；一键包装约 3.5 秒（3524 ms；工程外 cwd 3505 ms，含定位 Godot 的包装开销）。
 
-**20 项检查内容**：
+**45 项检查内容**（编号与标题同验收脚本输出）：
 
 | 编号 | 检查项 | 判定要点与默认设计期望 |
 | --- | --- | --- |
 | 01 | 引擎版本 | 运行时 `Engine.get_version_info()` 主版本 4、次版本 8 |
-| 02 | 工程配置与主场景入口 | `application/run/main_scene = res://scenes/main.tscn`、1600×900、`forward_plus`、特性含 `4.8` 与 `Forward Plus` |
-| 03 | 主场景加载与关键节点 | 真实加载主场景；Main/Terrain 脚本挂载正确，WorldEnvironment、Sun、FillLight、Camera3D、UI 提示链，以及运行时子节点 Surface/Wireframe/Plinth 齐全 |
-| 04 | 默认展示与中文操作提示 | 主相机 `current = true`、提示可见；提示文字与场景约定文案逐字一致（含“R/右键：重置视角”），且含左键拖动、滚轮、R/右键、空格、Esc 等关键词 |
-| 05 | 设计参数默认值 | 仅比对生成器 **13 个核心设计与底座参数**（128、64.0、11.0、20261227、0.035、5、0.50、2.0、0.06、8、true、0.45、1.0）；5 个外观色参数不在本项硬编码逐项比对，第 15 项只核验白模材质明度、透明度、粗糙度、金属度、投影等属性，并不逐一等值核验全部外观色 |
-| 06 | 噪声类型与分形参数 | `noise_type_used == FastNoiseLite.TYPE_PERLIN`；FBm 层数/增益/倍率正确；高度来源由第 11 项行为验证 |
+| 02 | 工程配置与主场景入口 | `application/run/main_scene = res://scenes/main.tscn`、1600×900、`forward_plus`、特性含 `4.8` 与 `Forward Plus`；MSAA 档位为 2×、屏幕空间 AA 关闭、方向光阴影图 2048 |
+| 03 | 主场景加载与关键节点 | 真实加载主场景；Main/Terrain/ControlPanel 脚本挂载正确，WorldEnvironment、Sun、FillLight、Camera3D、UI 提示链，运行时 Surface/Wireframe/Plinth/Water，以及种子/高度/日照/状态/折叠控件齐全 |
+| 04 | 默认展示与中文操作提示 | 主相机 `current = true`、面板与提示可见；提示文字与约定文案逐字一致（含“R/右键：重置视角”）；面板初始展开 |
+| 05 | 核心设计与相机参数默认值 | 地形 16 项（含 max/min/interval、噪声、抬升、底座、水体余量等）与主相机/UI/交互 10 项（含 `release_settle_duration_sec = 0.22`）共 26 项逐项等值；terrain 的 22 个导出中其余 6 个为颜色参数，本项不作等值；`water_color` 由第 34 项按水体语义核验，第 16 项只按材质阈值核验地表明度、透明度、粗糙度、金属度、投影等，不逐一等值核验其余 5 个外观色；另核对场景静态默认值：Environment（BG_SKY、环境光 0.42、SSAO 开、Filmic、曝光 0.9）、Sun（暖色 R>G>B、能量 1.5、阴影开启且四分割）、FillLight（能量 0.28、冷色 B>G>R、不投影）、Camera3D（current、FOV 34°、near 0.5、far 800） |
+| 06 | 噪声类型与分形参数 | `noise_type_used == FastNoiseLite.TYPE_PERLIN`；FBm 3 层、增益 0.5、倍率 2.0、频率 0.026；高度来源由第 11 项行为复算验证 |
 | 07 | 地表网格规模 | Surface 为单个三角面 `ArrayMesh`，顶点 16,384 个、索引 96,774 个 |
 | 08 | 单元格与三角形数量 | 由 128 顶点推导 127×127 = 16,129 个单元格；实测索引 ÷3 = 32,258 个三角形 |
-| 09 | 四边形拆分与绕序 | 逐格核对 6 个索引为 a→b→c、a→c→d；32,258 个三角形无绕序违规、无零面积、无越界索引 |
+| 09 | 单元格拆分与索引范围 | 逐格核对 6 个索引为 a→b→c、a→c→d；32,258 个三角形无绕序违规、无零面积、无越界索引 |
 | 10 | 顶点排布与地形尺寸 | 行主序顶点落在 64 m 边长、127 格等距方格上（间距 0.503937 m，X/Z ∈ [−32, 32]），错位 0 个 |
-| 11 | 逐顶点柏林噪声高度复算 | 独立 `FastNoiseLite`（`TYPE_PERLIN` + `FRACTAL_FBM`，同参数）重采样 16,384 点并归一化到 0–11 m，与顶点 Y 最大偏差 ≤ 0.001 m（实测 0.000000 m） |
-| 12 | 高度极差与非平面判定 | 顶点 Y 实测最低 0.0000 m、最高 11.0000 m、极差 11.0000 m（±0.002 m），极差/边长 17.19%、标准差 2.0381 m、7,050 个毫米高度层级 → 显著非平面 |
-| 13 | 统计字段一致性 | `heights_m`、`height_min_m`、`height_max_m`、`height_mean_m`、`vertex_count`、`quad_count`、`triangle_count` 与实际网格一致 |
-| 14 | 网格线层次与抬升 | 次线 65,024 个端点、主线 34 条共 8,636 个端点；逐端点反算抬升：次线 0.06 m、主线 0.08 m |
-| 15 | 白模材质与投影分工 | 地表为浅色（明度 0.906）、高粗糙度 0.90、非金属、逐像素受光并投影；网格线无光照、次线 Alpha 混合、主线不透明且不投影；切面/底座粗糙度 0.93/0.95 且投影 |
-| 16 | 切面侧壁与底座 | 切面 3,048 个顶点，按写入顺序的顶点位置区分顶/底：顶部、底部各 1,524 个（均纳入断言）；顶点位于地形边界、顶部高度与边界地表一致、底部 Y=0；底座 64.90×1.00×64.90 m、中心 Y = −0.50 m |
-| 17 | 环境、灯光与相机 | 背景 `BG_SKY`、环境光能量 0.42、SSAO 开启、Filmic；Sun 能量 1.50、方向向下、四分割阴影且为暖色（R>G>B）；FillLight 能量 0.28（低于主光）、不投影且为冷色（B>G>R）；Camera3D 为当前相机、FOV 34° |
-| 18 | 默认取景完整（独立透视核算） | 取景点 16,392 个（16,384 顶点抬升 0.08 m + 8 底座角点）覆盖无缺漏；NDC 范围 X[−0.780, 0.781]、Y[−0.835, 0.847]，越界 0、过近 0，中心偏移 (0.0005, 0.0058) |
-| 19 | 全工程脚本中文注释审计 | 递归扫描全工程 `.gd` 与 `.ps1`（含 `validation/`，跳过 `.godot`、`.git` 等点目录）；每条注释须含汉字、每个脚本至少 2 条中文注释、注释转大写后按子串匹配待办占位词、`.gd` 均能加载；本次共 6 个脚本（5 个 `.gd` + 1 个 `.ps1`）、297 条注释 |
-| 20 | 工程结构、截图与说明一致性 | 必备文件齐全、3 张截图为真实 PNG 且尺寸符合（1920×1080、1600×900、1920×1080）、README 含 27 个关键事实并列出全部 25 个导出参数；视觉审查“画面质量结论：”行含“可交付”，QA 报告“结论摘要”与“最终结论：”行给出明确正向结果，结论处拒绝“不可交付/未通过/不通过”等否定词；`.gitignore` 忽略 `.godot/` |
+| 11 | 格点量化逐顶点复算 | 独立 `FastNoiseLite`（`TYPE_PERLIN` + `FRACTAL_FBM` 同参数）重采样 16,384 点，按 16 个格点（1+k×1）四舍五入量化，与网格顶点 Y 最大偏差 ≤ 0.0002 m（实测 0.000000 m） |
+| 12 | 默认高度格点与范围 | 格点恰为 −4..11 共 16 个；实测高度均 ∈ [−4, 11] 且 ∈ 1+k×1，越界/违规 0；负高度顶点 2,446 个；均值 3.228、标准差 3.457 |
+| 13 | 统计字段一致性 | `heights_m` 与网格逐项一致（最大差 0）；`height_min_m`/`height_max_m`/`height_mean_m`/`vertex_count`/`quad_count`/`triangle_count` 与实际一致 |
+| 14 | 顶点法线与正面绕序 | 16,384 个法线为单位向量且朝上；32,258 个三角形全部满足“从上方看顺时针”的正面约定 |
+| 15 | 网格线层次与抬升 | 次线 65,024 个端点、主线 34 条共 8,636 个端点；逐端点反算抬升：次线 0.06 m、主线 0.08 m，负高度区域同样正确 |
+| 16 | 白模材质与投影分工 | 地表浅色（明度 0.906）、粗糙度 0.90、非金属、逐像素受光并投影；网格线无光照、次线 Alpha 混合、主线不透明；线框投影关闭（打印与断言统一用 `cast_shadow=OFF` 判定，输出“线框投影关闭（cast_shadow=OFF）=true”）；切面/底座粗糙度约 0.93/0.95 |
+| 17 | 负高度底座适配 | `base_top_y_m = min(0, 实测最低高度) = −4.0`；底座方盒 64.90×1.00×64.90 m 顶面 −4.0、底面 −5.0；无 y=0 的旧底座盖住负地形；切面底部落在底座顶面 |
+| 18 | 切面侧壁与顶/底计数 | 切面 3,048 个顶点，按写入顺序区分顶/底各 1,524 个；顶点位于地形边界、顶部高度与边界地表一致、底部 Y = base_top_y_m（−4.0）；无悬空/破面 |
+| 19 | 取景点组成（地表+底座+水体） | 16,408 个 = 16,384 个抬升 0.08 m 地表顶点 + 8 个底座角点（y = −5.0 与 −4.0）+ 2 湖 × 8 个体积盒角点，逐点核对缺漏/错位 0 |
+| 20 | 种子可复现（同种子重复生成） | 再次 `generate_terrain()` 后 16,384 个顶点坐标、高度、2 个湖泊的顶点集合/方盒/最低高度逐项一致；`generation_count` 1 → 2 |
+| 21 | 种子修改：UI 改值、重建并恢复 | 种子框设为 424242：Terrain 种子=424242、重建、15,787 个顶点高度变化、独立 BFS 1 处湖泊；状态文字更新；改回 20261227 后逐项复现 |
+| 22 | 随机种子按钮 | 点击“随机种子”：生成 [0, 2147483647] 内且不同于当前的合法整数（实测示例 1999166211、70807802），输入框回填、重建、状态更新 |
+| 23 | 种子文本提交：非法恢复与合法生效 | 经面板接管的提交路径（LineEdit 文本 + `SeedSpinBox.apply()`，非物理键盘）依次提交 9 个非法样例：空串、`-`、`-5`、`abc`、`12.5`、`+42`、`2147483648`、`999999999999`（12 位）、80 位 9：种子不变、不重建、输入恢复为 20261227、提示“种子必须是 0–2147483647 的整数，已恢复上次有效值 …”；合法文本 `98765` 生效并重建；边界合法文本 `0`→0、`2147483647`→上限、`042`→42 均安全解析、规范文本并各重建一次；恢复默认后逐项复现 |
+| 24 | 日照滑杆控件、范围与初始映射 | 三组滑杆存在；范围/步长 0–4/0.05、0–85/1、0–360/1；初始 1.50/40°/312°、标签 `1.50`/`40°`/`312°`；初始映射到 Sun（能量 1.50、仰角 40°、方向 312°） |
+| 25 | 日照滑杆只改 Sun、不重建不重算取景 | 滑杆设为 2.5/25°/120°：在恢复默认前快照并打印临时状态实测值——Sun 能量 2.50、`rotation.x = −0.4363 rad`（换算仰角 25.00°）、方向角 120.00°（`rotation.y = 2.0944 rad`）、`rotation.z = 0`、标签 `2.50 / 25° / 120°`；仅 Sun 能量与 rotation 变化，`generation_count`、地表网格 RID、高度哈希、取景重建计数、相机变换、FillLight 均不变；随后恢复 1.5/40°/312° 并核对还原 |
+| 26 | 高度输入控件与默认值 | 三个输入存在、文字/范围/步长正确（±50、0.1、间隔 1..20）；默认 11.0/−4.0/1；初始高度状态为“实际生效：−4.00 ~ 11.00 米（锚点 1、间隔 1 米，共 16 个格点）” |
+| 27 | 高度间隔 2 与端点向内取整 | 应用 10.4/−3.2/2：格点恰为 −3,−1,1,3,5,7,9（7 个），实测高度 ∈ 格点且 ∈ [−3.2, 10.4]，独立复算一致；底座顶 −3.0、取景/湖泊同步；状态含“已向内取整到格点” |
+| 28 | 无合法格点降级常数平面 | 应用 1.2/1.8/2：`height_fallback_used=true`，格点仅 [1.5]，16,384 个顶点全为 1.50 m；负顶点 0、湖泊 0、Water 子节点 0；状态含“已降级为常数平面 1.50 米” |
+| 29 | 正高度区间清空水体且重建不残留 | 先恢复默认（2 湖），再应用 5/1/1：在恢复默认前快照并打印——格点 1..5、实测高度 1.0~5.0、负顶点 0、湖泊 0、Water 子节点 0、records 0、`base_top_y=0.00`；再次应用仍为空；恢复默认后湖泊 2/节点 2 复现；再重建一次水体节点仍为 2（不累积/不残留） |
+| 30 | 最低高于最高交换与提示 | 应用 最高 −1 / 最低 5：导出字段保留 −1/5，排序后范围 −1..5、7 个格点，实测高度 ∈ [−1, 5]；独立 BFS 2 湖；底座顶 −1.0；状态先写交换说明，再写实际生效范围 |
+| 31 | 高度恢复默认后完全复现 | 应用 11/−4/1：16,384 个顶点高度与默认基线逐项一致（哈希一致），湖泊顶点数 [2409, 37] 与记录一致，Water 子节点 2，取景点 16,408，底座顶 −4.0，UI 状态恢复 |
+| 32 | 湖泊独立 4 邻域 BFS 与记录 | 读取实际网格 16,384 个顶点 Y，仅把 Y<0 顶点做 4 邻域 BFS：负顶点 2,446（与期望一致）、2 个连通分量 [2409, 37]；`water_records` 的编号/成员/最低最高高度与独立结果一致；`water_basin_count=2`、Water 子节点 2 |
+| 33 | 湖泊方盒几何、顶/底面与覆盖 | 逐湖核对方盒 XZ（顶点所在单元格外沿，min/max 索引 ±半格）、顶面 y=0、底面 = 最低顶点 − 0.05、覆盖全部负顶点所在单元格；2,446 个负顶点全覆盖、缺漏 0；记录与子节点一致 |
+| 34 | 水体青色透明材质与共用 | `water_material`：RGBA(0.04, 0.68, 0.82, 0.42)、G−R/B−R 满足青色、alpha 0.42 ∈ [0.25, 0.6]、`transparency=ALPHA`、roughness 0.22 ≤ 0.5、metallic 0、深度测试开启；全部湖泊共用同一材质且不投影（异常 0） |
+| 35 | 拖动热路径：锁定、每帧合并、不重算取景与量级检查 | 400 次 motion（4 帧 × 100 次、相对位移 (0.5, −0.25)/次）同步 `push_input` 循环约 14–23 ms（单事件约 36–57 µs，随机器负载波动；250 ms 只是防退化量级门槛，不作为性能评分，主性能证据见 v1/v2 对比）；按下即锁定注视点/距离，拖动中不变、计数不变、网格不重建；同帧内相机不动、每帧仅应用一次且与公式偏差 ≤ 0.02°；yaw/pitch 边界正确 |
+| 36 | 拖动释放平滑过渡（settling）与无裁切 | 松手立即 `dragging=false`、`settling=false`、计数不变、相机未动；松手后第一帧计数仅 +1（只做一次完整取景计算）、`settling=true`、`settle_progress≈0`、相机仍停在锁定画面（位移 0）；过渡逐帧核对：计数不增、yaw/pitch/zoom 保持、无拖动/转台、progress 单调、相机公式正确；实测过渡约 31–32 帧、相机总位移约 4.60 m、单帧最大约 0.22 m（约 4.7%–4.8%，要求 ≤40%）、路径/直线约 1.0000；结束后 `settling=false`、计数保持、取景越界 0/过近 0、相机稳定 |
+| 37 | 转台：整圈 24 方向一次性取景、逐帧只改角度 | 按空格开启：计数仅 +1；注视点 = 取景点包围盒中心；锁定距离 ≥ 独立按 0°..345° 24 个方向（当前内容区与 pitch）所需最大距离（实测 183.843 对 180.239，比值 1.0200）；随后逐帧核对 10 帧：每帧计数不增、非拖动/非过渡、注视点/距离/pitch/zoom 不变、yaw 持续推进（累计约 1.06°、单帧最小约 0.0155°）、相机公式正确；再按空格关闭：计数 +1、恢复紧致取景且当前朝向不越界 |
+| 38 | 滚轮缩放 O(1) 与 R/右键重置 | 上滚两格 zoom 1.000 → 0.810、下滚一格 → 0.900，计数不变；按 R 回 40°/34°/1.0，计数 +1、取景不越界；右键重置计数再 +1、与 R 后相机位置/朝向一致；连续上滚 30 格钳制 0.45 且计数不变；末尾 R 恢复 1.0（累计 +3） |
+| 39 | 控制面板布局与控件（1600×900） | 面板矩形 `(1244, 20) 336×518`、提示条 `(28, 838) 607×38`，都在窗口内且不相交；标题/按钮/字段/状态文字与预期一致；18 个关键控件均可见且落在面板矩形内；面板初始展开、主体可见、`mouse_filter=STOP` |
+| 40 | 界面可见时内容区取景独立核算 | 预留 372 px；独立推导内容区中心 `(−0.2175, 0.0600)`、半宽高 `(0.6923, 0.8280)`，与实际一致；16,408 个取景点投影越界 0、过近 0、最大越界量 ≤ 0.002；屏幕最大 X=1172.4 px ≤ 面板左缘 1244、最大 Y=761.0 px ≤ 提示条上缘 838；相机公式正确 |
+| 41 | 面板折叠/展开联动取景 | 点击“收起”：宽 204、预留 240、按钮“展开”、主体隐藏、计数 +1；独立推导内容区 `(−0.1350, 0.0600)/(0.7682, 0.8280)` 一致、越界 0、不压面板/提示条；再次点击“展开”：宽 336、预留 372、按钮“收起”、主体可见、计数再 +1、内容区恢复且不遮挡 UI |
+| 42 | 隐藏/显示界面与铺满取景 | `set_hint_visible(false)`：整个 UI/面板/提示均不可见、计数 +1、内容区中心 (0, 0)、半宽高 (0.86, 0.86)、取景越界 0；`set_hint_visible(true)`：UI/面板/提示恢复可见、预留 372、内容区恢复、计数再 +1、不压面板/提示条 |
+| 43 | 1280×720 适配与恢复 | 视口切 1280×720（等 4 帧）：面板 `(924, 20) 336×518`、提示条 `(28, 658) 607×38`，不溢出/不相交；独立推导内容区 `(−0.2719, 0.0750)/(0.6354, 0.8050)` 一致、越界 0、最大 X=867.6 ≤ 924、最大 Y=579.9 ≤ 658、关键控件仍在面板内、计数增加；恢复 1600×900 后面板/提示/内容区与此前一致，计数再次增加、越界 0 |
+| 44 | 全工程脚本中文注释审计 | 递归扫描全工程 `.gd`/`.ps1`（跳过点目录）：8 个脚本（`.gd` 7 + `.ps1` 1）；`scripts/` 6 个 `.gd` 606 条、`.ps1` 13 条、本验收脚本 195 条（合计 814 条，随本脚本注释增删而变）；每条注释含汉字、每脚本至少 2 条、无占位词、`.gd` 均可加载 |
+| 45 | 工程结构、截图与说明一致性 | 19 个必备文件存在（含 `docs/acceptance-feedback-v2.md`）；3 张 PNG 的签名/尺寸/可解析性检查一致，**字节数与 SHA-256 只作来源记录、不参与通过条件**（不自动断言像素级可复现性）；`docs/acceptance-feedback-v2.md` 存在且基本内容完整（含验收/首轮记录与 I、S 编号）；README 51 个关键事实全部命中并列出运行时 32 个导出参数名称（地形 22 + 主控 10）；`docs/visual-review.md` 的“画面质量结论：”行含“可交付”且全篇无否定结论词并引用三张截图；`docs/qa-report.md` 含 Godot 4.8、`acceptance_check.gd`、`docs/acceptance-feedback-v2.md`，摘要段与第一处“最终结论：”行给出明确正向结果（通过 45 项，失败 0 项，退出码 0；实现方自检通过 61 项；可交付；无阻断问题）且无否定词；`.gitignore` 忽略 `.godot/` |
 
-> 说明：`validation/` 目录有意不放置 `.gdignore`，因为验收脚本需要通过 `res://validation/acceptance_check.gd` 被 Godot 加载；本次实测未在 `validation/` 生成额外文件。验收脚本运行时可能刷新已被忽略的 `.godot/` 缓存。
+> 说明：`validation/` 目录有意不放置 `.gdignore`，因为验收脚本需要通过 `res://validation/acceptance_check.gd` 被 Godot 加载。`validation/` 下除验收脚本与包装脚本外，还有 Godot 自动生成的 `.uid` 附带文件（如 `validation/acceptance_check.gd.uid`），应随脚本保留/提交；验收不写工程源码/文档/截图，运行时可能生成/刷新 `.uid` 或已忽略的 `.godot/` 缓存。`docs/acceptance-feedback-v2.md` 由 lead 维护，含 v2 验收与复核记录，最终状态以该文件为准；验收第 45 项把它列为必备文件并核对存在与基本内容（验收/首轮/I/S 编号），不修改其内容。独立验收的截图检查不验证像素级可复现性，画面质量以人工视觉审阅与像素统计为独立证据。
 
-更完整的验收记录（环境、真实输出摘要、读过的实现文件、画面结论与遗留风险）见 [docs/qa-report.md](docs/qa-report.md)；画面质量审查（含问题分级）见 [docs/visual-review.md](docs/visual-review.md)。
+更完整的验收记录（环境、真实输出摘要、读过的实现文件、画面结论与遗留风险）见 [docs/qa-report.md](docs/qa-report.md)；画面质量审查（含问题分级）见 [docs/visual-review.md](docs/visual-review.md)；v2 验收与复核记录见 [docs/acceptance-feedback-v2.md](docs/acceptance-feedback-v2.md)（由 lead 维护，最终状态以该文件为准）；v1 历史验收记录见 [docs/acceptance-feedback.md](docs/acceptance-feedback.md)（历史归档，不代表 v2）。
 
 ## 截图复现
 
-截图工具 `scripts/capture_screenshot.gd` 用**真实窗口**渲染主场景，连续等待 8 帧并在 `RenderingServer.frame_post_draw` 信号后读取视口图像保存 PNG；默认 1920×1080、隐藏提示。在工程目录执行（不要加 `--headless`）：
+截图工具 `scripts/capture_screenshot.gd` 用**真实窗口**渲染主场景，连续等待 8 帧并在 `RenderingServer.frame_post_draw` 信号后读取视口图像保存 PNG；默认 1920×1080、隐藏整个界面。在工程目录执行（不要加 `--headless`）：
 
 ```powershell
 $godot   = 'D:\!!!something\godot\Godot_v4.8-stable_win64_console.exe'
 $project = 'D:\!!!something\maybe tools'
 
-# 1) 默认视角：1920×1080，隐藏操作提示
+# 1) 默认视角：1920×1080，隐藏整个界面（默认 yaw=40°、pitch=34°）
 & $godot --path $project --script res://scripts/capture_screenshot.gd -- --output=screenshots/terrain_white_model.png
 
-# 2) 默认窗口 + 操作提示：1600×900，显示左下角提示
+# 2) 默认窗口 + 完整界面：1600×900，显示右侧控制面板与左下角提示
 & $godot --path $project --script res://scripts/capture_screenshot.gd -- --output=screenshots/terrain_white_model_ui.png --width=1600 --height=900 --show-ui
 
-# 3) 低角度：1920×1080，隐藏提示；yaw=58、pitch=22
-& $godot --path $project --script res://scripts/capture_screenshot.gd -- --output=screenshots/terrain_white_model_low_angle.png --yaw=58 --pitch=22
+# 3) 低角度：1920×1080，隐藏整个界面；yaw=18、pitch=24
+& $godot --path $project --script res://scripts/capture_screenshot.gd -- --output=screenshots/terrain_white_model_low_angle.png --yaw=18 --pitch=24
 ```
 
 说明：
 
-- `--output` 相对**工程根目录**（解析为 `res://` 下路径）；也可以传 `res://…` 或系统绝对路径。`--width`、`--height` 最小为 320×180；`--show-ui` 保留提示，否则隐藏。
-- `--yaw`、`--pitch` 只是截图脚本在把主场景加入场景树之前覆盖本次运行的内存视角（`default_yaw_deg` / `default_pitch_deg`），**不会改动** `project.godot`、`scripts/main.gd` 或 `scenes/main.tscn` 的任何默认值；三张图之间也没有其他参数差异。
+- `--output` 相对**工程根目录**（解析为 `res://` 下路径）；也可以传 `res://…` 或系统绝对路径。`--width`、`--height` 最小为 320×180；`--show-ui` 显示完整界面（面板 + 提示），否则隐藏整个界面。
+- `--yaw`、`--pitch`、`--zoom` 只是截图脚本在把主场景加入场景树之前覆盖本次运行的内存默认值（`default_yaw_deg` / `default_pitch_deg` / `default_zoom_factor`），**不会改动** `project.godot`、`scripts/main.gd` 或 `scenes/main.tscn` 的任何默认值；三张图之间没有其他参数差异。当前三张图的实际参数为：默认图（默认 40/34、隐藏界面）、UI 图（默认 40/34、1600×900、`--show-ui`）、低角度图（yaw=18、pitch=24、隐藏界面）。
 - 无头模式不能出图：`capture_screenshot.gd` 在检测到 `headless` 显示驱动时会打印错误并以退出码 1 结束，不会保存图片。
-- 首轮验收已把上述三条命令的 `--output` 指向临时目录、其余参数保持不变重新运行（没有覆盖仓库里的三张图），结果与当时的截图逐字节一致（SHA-256 相同）。验收反馈修订后，提示文案更新为“R/右键：重置视角”并重新生成 UI 图；本轮又把三张图用相同方式重渲染到临时目录，与仓库内当前三张截图 SHA-256 逐一相同（2026-12-27 实测）。不同 GPU/驱动/系统字体环境下的像素级一致性未验证，但画面应一致。
+- 首轮 v2 质量验收时，QA 曾把三条命令重渲染到临时目录并得到与当时仓库截图逐字节相同的结果；但首轮独立验收成员按同一命令重渲染得到**不同字节与 SHA-256**：像素差约 0.21%–0.37%、仅 64–94 个像素差值 >8/255，两图实际查看均视觉等价。因此**重渲染不保证逐字节一致**；上表的字节数与 SHA-256 只作来源记录，不作为验收或复现门槛。若需重新生成截图，请用上面的命令写入临时目录并做人工视觉复核（本轮 task-16 的复核结果见 QA 报告第 9 节）。
+- 1280×720 适配可用下列命令在临时目录补拍（本机实测成功生成 1280×720 的 `ui_1280x720.png`，不存入 `screenshots/`；其当次字节数/SHA-256 仅为来源记录，不作为复现要求；布局/文字由独立验收第 43 项与人工审图覆盖）：
+
+```powershell
+& $godot --path $project --script res://scripts/capture_screenshot.gd -- --output=D:/temp/ui_1280x720.png --width=1280 --height=720 --show-ui
+```
 
 ## 工程结构
 
 ```
 maybe tools/
-├─ project.godot                        工程配置：主场景、1600×900、Forward+、4× MSAA、阴影图 4096
+├─ project.godot                        工程配置：主场景、1600×900、Forward+、2× MSAA、阴影图 2048、屏幕空间 AA 关
 ├─ README.md                            本说明
 ├─ .gitignore                           忽略 .godot/、*.tmp、构建产物与编辑器临时文件
 ├─ scenes/
-│  └─ main.tscn                         主场景：天空/环境、Sun、FillLight、Camera3D、UI 提示
+│  └─ main.tscn                         主场景：天空/环境、Sun、FillLight、Camera3D、UI 提示条与面板容器
 ├─ scripts/
-│  ├─ terrain_generator.gd（+ .uid）    地形高度场、地表网格、网格线、切面与底座、材质
-│  ├─ main.gd（+ .uid）                 自动取景、鼠标/键盘交互、提示显示开关
-│  ├─ verify_terrain.gd（+ .uid）       实现方 27 项无头自检（注释审计仅覆盖 scripts/ 下 4 个 .gd）
-│  └─ capture_screenshot.gd（+ .uid）   真实窗口截图工具
+│  ├─ terrain_generator.gd（+ .uid）    高度格点/量化、地表网格、网格线、切面与底座、4 邻域湖泊水体与材质
+│  ├─ main.gd（+ .uid）                 自动取景、稳定拖动/转台、松手 0.22 秒平滑过渡、种子/高度/日照/折叠联动、界面显隐（115 条注释）
+│  ├─ control_panel.gd（+ .uid）        v2 中文控制面板：程序化控件、安全种子预检、数值标签与状态展示（257 条注释）
+│  ├─ verify_terrain.gd（+ .uid）       实现方 61 项无头自检（注释审计仅覆盖 scripts/ 下 6 个 .gd；76 条注释）
+│  ├─ capture_screenshot.gd（+ .uid）   真实窗口截图工具（--output/--width/--height/--yaw/--pitch/--zoom/--show-ui）
+│  └─ benchmark_performance.gd（+ .uid）v2 无头性能基准（400 次拖动事件 + 松手平滑过渡 + 静止/转台 120 帧；只测不判）
 ├─ validation/
-│  ├─ acceptance_check.gd               独立验收：20 项，Godot 无头运行
+│  ├─ acceptance_check.gd               独立验收：45 项，Godot 无头运行
 │  └─ run_acceptance.ps1                一键包装：定位 Godot 4.8 并透传退出码
 ├─ screenshots/
 │  ├─ .gdignore                         让编辑器不导入示例截图
-│  ├─ terrain_white_model.png           默认视角 1920×1080，隐藏提示
-│  ├─ terrain_white_model_ui.png        1600×900，显示操作提示
-│  └─ terrain_white_model_low_angle.png 低角度 1920×1080，yaw=58、pitch=22
+│  ├─ terrain_white_model.png           默认视角 1920×1080，隐藏界面
+│  ├─ terrain_white_model_ui.png        1600×900，显示完整控制面板与操作提示
+│  └─ terrain_white_model_low_angle.png 低角度 1920×1080，yaw=18、pitch=24
 ├─ docs/
-│  ├─ visual-review.md                  画面质量审查：观察、分级建议与“可交付”结论
-│  ├─ qa-report.md                      质量验收报告：环境、实测输出、已读文件、风险与修订记录
-│  └─ acceptance-feedback.md            独立验收首轮反馈与修订记录（由 lead 整理维护）
+│  ├─ visual-review.md                  画面质量审查（v2 审查在前，v1 历史归档在后）
+│  ├─ qa-report.md                      质量验收报告（v2 报告在前，v1 历史归档在后）
+│  ├─ acceptance-feedback-v2.md         v2 验收记录：首轮反馈、修订与复核（由 lead 维护，含验收与复核记录，最终状态以文件为准；独立验收第 45 项核对其存在与基本内容）
+│  └─ acceptance-feedback.md            v1 验收反馈与修订记录（历史归档，保留不动）
 └─ .godot/                              Godot 自动生成的缓存（已忽略，不入库）
 ```
 
-`*.uid` 是 Godot 4.4+ 为脚本生成的 UID 附带文件，随脚本一起保留即可。
+`*.uid` 是 Godot 4.4+ 为脚本自动生成的 UID 附带文件，会随脚本纳入版本库（如 `validation/acceptance_check.gd.uid`、`scripts/*.gd.uid`）；验收或编辑器运行可能生成/刷新它，工程不应删除或忽略 `.uid`，保留并随脚本一起提交即可。
 
 ## 已知限制
 
-1. **无头模式不能真实出图**：验收脚本里的 `--headless` 只用于加载场景与数值校验，无法证明画面质量；`capture_screenshot.gd` 在无头显示驱动下会直接报错退出（退出码 1）。真实画面必须用非无头窗口渲染（三张示例图即如此生成）。
-2. **参数改动不会自动保存或自动重建**：生成器参数在 `generate_terrain()` 被调用时读取。修改 `scripts/terrain_generator.gd` 或场景中保存的参数默认值后需要重新运行（F5）；如果在运行时改值，需要再调用一次 `generate_terrain()`（主场景会通过 `terrain_regenerated` 信号自动重新取景）。已生成的截图不会自动更新，需按[截图复现](#截图复现)重新渲染。改变种子、频率或网格密度都会改变采样点集与本次样本极差，因此归一化后的具体形态与统计值都会变化（总高差仍为 0–11 m）；按米采样只保证频率对应物理比例。
-3. **编辑器里看不到地形**：`Terrain` 节点在编辑器中为空，地表、网格线与底座只在运行时（`_ready()`）创建，这是“地形由脚本运行时生成”的设计取舍。
-4. **极端参数会退化**：若某组参数下全部原始样本相同（极差 ≤ 1e-9），归一化无法给出有效高差，生成器会输出警告并退化为平面；默认参数不会触发。把 `grid_vertices_per_side` 调得过高或频繁重建会明显增加 GDScript 逐点生成时间（顶点与网格线端点数量随每边顶点数平方增长）。
-5. **网格线抬升**：为避免线与面、线与线同深度闪烁，次线抬高 0.06 m、主线抬高 0.08 m；在极近距离特写下可能能察觉到线条略浮离地表，默认视角与三张示例图中不可见。切面顶部跟随边界地形高度，边界低处会形成自然的缺口/台阶，不是破面。
-6. **低角度下的背景**：背景是程序化天空而非纯色摄影棚底板，低角度（如 pitch=22°）画面远处会出现天空地平线的柔和亮带；默认视角下不明显。
-7. **推近后的旋转裁切**：滚轮是唯一直接调整缩放倍率的操作；`R`/右键重置会把倍率恢复为 1.0；旋转（拖动/转台）不改变倍率。倍率 ≥ 1 时任何朝向都会按自动取景完整展示；用滚轮推近到倍率 < 1 后，旋转保持裁切状态，需要按 `R`/右键重置或滚轮拉远恢复（自动取景只保证倍率 1.0 时的完整取景）。
-8. **系统字体依赖**：UI 使用 `SystemFont` 及回退列表，若运行系统缺少这些中文字体，字形由系统回退决定；本机 UI 截图中文显示正常，其他系统未逐一验证。
-9. **平台与兼容性**：仅在 Godot 4.8.stable + Windows 11 上实测（Forward+ 真实窗口渲染与无头验收均通过）；未在其他 GPU/驱动组合、其他 Godot 版本或移动/网页平台上测试。Forward+ 需要可用的图形驱动。
-10. **仅覆盖本工程范围**：没有存档、设置菜单、导出预设或性能基准；验收中的“画面质量”为人工审图结论（见 [docs/visual-review.md](docs/visual-review.md)），不是自动化图像质量评分。
+1. **无头模式不能真实出图**：验收脚本里的 `--headless` 只用于加载场景、数值与事件校验，无法证明画面质量；`capture_screenshot.gd` 在无头显示驱动下会直接报错退出（退出码 1）。真实画面必须用非无头窗口渲染（三张示例图即如此生成）。
+2. **参数改动不会自动保存或自动重建**：生成器参数在 `generate_terrain()` 被调用时读取。修改 `scripts/terrain_generator.gd` 或场景中保存的参数默认值后需要重新运行（F5）；如果在运行时改导出值，需要再调用一次 `generate_terrain()`（主场景会通过 `terrain_regenerated` 信号刷新取景点/状态并重新取景）。已生成的截图不会自动更新，需按[截图复现](#截图复现)重新渲染。改变种子、频率或网格密度都会改变采样点集与本次样本极差，因此量化后的具体形态与统计值都会变化。
+3. **编辑器里看不到地形**：`Terrain` 节点在编辑器中为空，地表、网格线、切面、底座与水体只在运行时（`_ready()`）创建，这是“地形由脚本运行时生成”的设计取舍。
+4. **极端参数会退化**：① 高度范围内没有任何合法格点时，降级为范围中点的常数平面（如 1.2~1.8、间隔 2 → 1.5 米平面），此时无负高度、无湖泊；② 若某组参数下全部原始样本相同（极差为 0），归一化无法给出有效高差，生成器给出警告并退化为全部顶点落在最低格点；③ 把 `grid_vertices_per_side` 调得过高或频繁重建会明显增加 GDScript 逐点生成时间（顶点数与网格线端点数量随每边顶点数平方增长）；④ 端点取整带 ±1e-9 容差（见[地形高度](#地形高度分级格点)）。
+5. **网格线抬升**：为避免线与面、线与线同深度闪烁，次线抬高 0.06 m、主线抬高 0.08 m；在极近距离特写下可能察觉到线条略浮离地表，默认视角与示例图中不可见。切面顶部跟随边界地形高度，边界低处会形成自然的台阶/缺口，不是破面。
+6. **低角度下的背景**：背景是程序化天空而非纯色摄影棚底板，低角度画面远处会出现天空地平线的柔和亮带；默认视角下不明显。
+7. **推近/拖动中的裁切与转台拉远**：滚轮是唯一直接调整缩放倍率的操作，`R`/右键重置恢复 1.0，转台与拖动不改变倍率。非拖动状态下，重置/转台/地形重建/视口变化/面板折叠/界面显隐都会按当前朝向重新取景；按空格开启转台时一次性按整圈 24 个方向安全取景，UI 1600×900 下取景距离会比紧致取景明显拉远（123.863 → 183.843，约 1.48 倍），并以取景点包围盒中心为轴，画面会一次性变小/居中，这是保证整圈不裁切的取舍。**拖动过程中**锁定按下时的注视点与距离、只改角度，因此拖动中可能短暂构图偏移或裁切；松手（或失焦）后下一帧只做一次取景计算，随后约 0.22 秒平滑过渡（settling）恢复完整取景，不是单帧瞬跳。过渡中开始新拖动会以当前插值取景作为新锁定，滚轮会继续过渡，`R`/右键、重建、折叠/显隐或视口变化会取消过渡并立即重新取景；推近到倍率 < 1 后旋转（含转台）保持推近倍率。
+8. **水体是静态透明长方体，不是流体模拟**：水位固定 0 米（无 UI 可调），不模拟波浪/折射/流动；方盒按“水体虚拟单元格（负顶点 ± 半格）、不裁剪地形边界”生成，贴边湖泊会向地形外伸出约 0.252 米（仍在底座外扩 0.45 米内），主图与低角度图左侧湖岸因此有一条偏硬的深青色外露侧面带（视觉 P3，不影响判读）；水体不投射阴影、共用同一透明材质。若把 `water_color` 改成非青色，自检/验收中的青色判据会按预期失败，此时属于参数偏离设计，不是脚本缺陷。
+9. **控制面板高度的自然增长**：面板没有固定高度上限，默认内容 518 px；高度状态在“交换 + 取整 + 实际生效/降级”等最长文案组合下会多 1–2 行。1280×720 下默认文案已实测完整且面板下方留有约 182 px 余量，但最长文案组合未逐一实测；极长种子/高度状态文本若同时出现，建议在 1280×720 及以上窗口使用。
+10. **种子输入的边界语义**：合法种子为 0..2147483647 的整数；空串、`-`、负数、字母、小数、`+42`、`2147483648` 与任意超长数字文本都会被安全预检拒绝并恢复（不再进入 `to_int()` 解析、不再打印引擎 ERROR）；前导零按数值接受（`042` → 42），`0` 与 `2147483647` 是合法边界。正常 UI 提交（回车/失焦/面板动态 `apply()`）都走面板安全路径；若代码以 `SpinBox` 静态类型直接调用引擎原生 `apply()`，仍会绕过面板预检（GDScript 原生方法静态绑定的固有限制，正常用户操作不会触发）。直接改 `Terrain.noise_seed` 再 `generate_terrain()` 会重建地形但不会自动回填面板种子框/状态（见[种子](#种子)）。若把场景/检查器种子设为超出 0..MAX，面板只显示钳制值，不回写 Terrain。
+11. **控制台 1280×720 下的固定像素 UI 占比偏高**：面板 336×518 占 26.25% 宽 × 71.94% 高；提示条**标准矩形 607×38** 占 47.42% 宽（首轮过宽统计 609×40（各边外扩 1 px，非阴影）为 47.58%）；地形仍完整不裁切（内容区独立核算越界 0、到面板至少约 59 px、到提示条约 79 px（Godot 矩形边到边；空像素行口径 78 px）），但细网格接近 1 px；面板最小辅助文字为说明行 11 px（`FONT_SIZE_HINT=11`，状态 12 px、字段/数值 13 px；提示条 `HintLabel` 15 px；对比度见[视觉审查](docs/visual-review.md)），属于 P3 观察项；更小窗口（如 1024×600）未验证。
+12. **截图规格与复现口径**：UI 图为 1600×900（与默认窗口一致），主图与低角度图为 1920×1080；`screenshots/` 无 1280×720 原图（只在临时目录实测验证过适配）。三张图均依赖本机 GPU/驱动/字体渲染，真实窗口重渲染不保证逐字节复现（同机不同次/不同环境都可能有少量像素差异，见首轮独立验收的重渲染记录）；当前字节数/SHA-256 仅为来源记录，画面质量以人工视觉审阅与像素统计为准。
+13. **系统字体依赖**：UI 使用 `SystemFont` 及回退列表，若运行系统缺少这些中文字体，字形由系统回退决定；本机 UI 截图中文显示正常，其他系统未逐一验证。
+14. **平台、帧率与渲染覆盖边界**：仅在 Godot 4.8.stable + Windows 11 上实测（Forward+ 真实窗口渲染与无头验收均通过）；未在其他 GPU/驱动组合、其他 Godot 版本或移动/网页平台上测试。Forward+ 需要可用的图形驱动；`benchmark_performance.gd` 的无头帧时间只是纯 CPU 参考；真实窗口帧率未作为验收结论（独立验收记录本机真实窗口帧率波动较大，本工程不宣称固定帧率）。无头/合成输入测试覆盖交互状态机（拖动、松手过渡、转台、滚轮、重置、面板、1280×720 适配等），但不验证 GPU 渲染层的透明排序、Z-fighting、阴影闪烁或实时帧率；这些只能由真实窗口人工审图观察，静态截图与自动断言均不能证明。基准只打印、不设失败门槛。
+15. **独立验收的固定期望**：45 项中默认格点/统计/湖泊计数/面板/截图尺寸等都按当前默认参数硬编码；修改默认设计（如默认最高高度、种子、截图内容）后需同步更新验收脚本与 README/QA 中的计数。第 45 项依赖 README/QA/视觉审查的固定措辞与章节标题；截图只检 PNG 签名/尺寸/可解析性，不校验固定哈希/字节数，也不自动证明像素级复现；`docs/acceptance-feedback-v2.md` 由 lead 维护，含 v2 验收与复核记录，最终状态以该文件为准；本工程脚本只核对其存在与基本内容（首轮验收/反馈编号）。
